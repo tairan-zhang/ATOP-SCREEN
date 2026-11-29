@@ -1,37 +1,52 @@
+const { projects } = require("./channels.json");
 function requireObject(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
   return value;
 }
 
-function requireProjectId(value) {
-  if (typeof value !== "string" || !/^[0-9a-f-]{20,}$/i.test(value)) throw new TypeError("Invalid project id");
-  return value;
-}
+function registerProjectHandlers({ ipcMain, projectStore, fileAccess }) {
+  function capturedInput(snapshot, original, kind) {
+    if (snapshot !== undefined) return fileAccess.artifactFiles()(snapshot);
+    return kind === "gmt" && !original ? original : fileAccess.input(kind, original);
+  }
 
-function registerProjectHandlers({ ipcMain, projectStore }) {
-  ipcMain.handle("projects:list", () => projectStore.listProjects());
-  ipcMain.handle("projects:inspect-folder", (_event, folderPath) => projectStore.inspectProjectFolder(folderPath));
-  ipcMain.handle("projects:create", (_event, payload) => projectStore.createProject(requireObject(payload, "Project")));
-  ipcMain.handle("projects:open", (_event, projectId, selection) => {
+  ipcMain.handle(projects.list, () => projectStore.listProjects());
+  ipcMain.handle(projects.inspectFolder, (_event, folderPath) => projectStore.inspectProjectFolder(fileAccess.projectFolder(folderPath)));
+  ipcMain.handle(projects.create, (_event, payload) => {
+    requireObject(payload, "Project");
+    const { name, expectedProjectId } = payload;
+    return projectStore.createProject({ name, expectedProjectId, folderPath: fileAccess.projectFolder(payload.folderPath) });
+  });
+  ipcMain.handle(projects.open, (_event, projectId, selection) => {
     const safeSelection = selection && typeof selection === "object" && !Array.isArray(selection) ? selection : {};
-    return projectStore.openProject(requireProjectId(projectId), safeSelection);
+    return projectStore.openProject(projectId, safeSelection);
   });
-  ipcMain.handle("projects:save-analysis", (_event, payload) => {
+  ipcMain.handle(projects.saveAnalysis, (_event, payload) => {
     requireObject(payload, "Analysis snapshot");
-    requireProjectId(payload.projectId);
-    return projectStore.saveAnalysis(payload);
+    const { inputSnapshot, ...analysis } = payload.analysis ?? {};
+    return projectStore.saveAnalysis({
+      ...payload,
+      sourcePath: capturedInput(inputSnapshot, payload.sourcePath, "screen"),
+      analysis: { ...analysis, artifacts: fileAccess.artifacts(analysis.artifacts) },
+    });
   });
-  ipcMain.handle("projects:save-gsea", (_event, payload) => {
+  ipcMain.handle(projects.saveGsea, (_event, payload) => {
     requireObject(payload, "GSEA snapshot");
-    requireProjectId(payload.projectId);
-    return projectStore.saveGsea(payload);
+    const { inputSnapshot, ...gsea } = payload.gsea ?? {};
+    return projectStore.saveGsea({
+      ...payload,
+      gmtPath: capturedInput(inputSnapshot, payload.gmtPath, "gmt"),
+      gsea: { ...gsea, artifacts: fileAccess.artifacts(gsea.artifacts) },
+    });
   });
-  ipcMain.handle("projects:save-visualization", (_event, payload) => {
+  ipcMain.handle(projects.saveVisualization, (_event, payload) => {
     requireObject(payload, "Visualization snapshot");
-    requireProjectId(payload.projectId);
-    return projectStore.saveVisualization(payload);
+    return projectStore.saveVisualization({
+      ...payload,
+      visualization: { ...payload.visualization, assets: fileAccess.artifacts(payload.visualization?.assets) },
+    });
   });
-  ipcMain.handle("projects:delete", (_event, projectId) => projectStore.deleteProject(requireProjectId(projectId)));
+  ipcMain.handle(projects.delete, (_event, projectId) => projectStore.deleteProject(projectId));
 }
 
-module.exports = { registerProjectHandlers, requireProjectId };
+module.exports = { registerProjectHandlers };

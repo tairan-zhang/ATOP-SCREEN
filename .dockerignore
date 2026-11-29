@@ -9,8 +9,8 @@
 !packages/analysis-engine/**
 !scripts/
 !scripts/restore-r-runtime.R
+!scripts/runtime-package-set.R
 !scripts/build-macos-cpp-engine.R
-!scripts/check-worker-designs.py
 !renv/
 !renv/cellar/
 !renv/cellar/**

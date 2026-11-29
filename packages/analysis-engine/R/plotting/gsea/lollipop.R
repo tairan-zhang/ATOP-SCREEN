@@ -26,22 +26,38 @@ generate_gsea_lollipop_plot <- function(gsea_data_input_df,
                                         negative_color = NULL) {
     if (is.null(gsea_data_input_df) || !nrow(gsea_data_input_df)) stop("No pathway results to plot.")
     table <- gsea_data_input_df
-    q_column <- intersect(c("qvalue", "qvalues", "p.adjust", "padj", "FDR"), names(table))
+    q_columns <- c("qvalue", "qvalues")
+    significance_columns <- intersect(c(q_columns, "p.adjust", "padj", "FDR"), names(table))
     id_column <- intersect(c("ID", "Description"), names(table))
-    if (!length(q_column) || !length(id_column) || !"NES" %in% names(table)) {
+    if (!length(significance_columns) || !length(id_column) || !"NES" %in% names(table)) {
         stop("Pathway results require an identifier, NES and a q-value or adjusted P column.")
     }
+    table <- table[is.finite(table$NES), , drop = FALSE]
     table$SourcePathwayID <- as.character(table[[id_column[1L]]])
-    table$QValue <- as.numeric(table[[q_column[1L]]])
-    table <- table[is.finite(table$QValue) & table$QValue >= 0 & table$QValue <= 1 & is.finite(table$NES), , drop = FALSE]
     table$Direction <- ifelse(table$NES >= 0, "Positive", "Negative")
     if (tolower(analysis_type_label) %in% c("positive", "negative")) {
         table <- table[tolower(table$Direction) == tolower(analysis_type_label), , drop = FALSE]
     }
-    table <- table[order(table$QValue, -abs(table$NES), table$SourcePathwayID), , drop = FALSE]
+    if (!nrow(table)) stop("No pathways remain in the selected direction.")
+
+    significance_column <- NULL
+    for (column in significance_columns) {
+        values <- table[[column]]
+        if (is.factor(values)) values <- as.character(values)
+        values <- suppressWarnings(as.numeric(values))
+        eligible <- is.finite(values) & values >= 0 & values <= 1
+        if (any(eligible)) {
+            significance_column <- column
+            table <- table[eligible, , drop = FALSE]
+            table$Significance <- values[eligible]
+            break
+        }
+    }
+    if (is.null(significance_column)) stop("No pathways with a usable q-value or adjusted P remain in the selected direction.")
+    table <- table[order(table$Significance, -abs(table$NES), table$SourcePathwayID), , drop = FALSE]
     table <- head(table[!duplicated(table$SourcePathwayID), , drop = FALSE], max(1L, as.integer(num_pathways_to_plot)))
     if (!nrow(table)) stop("No pathways remain in the selected direction.")
-    table$effect <- -log10(pmax(table$QValue, .Machine$double.xmin)) * ifelse(table$Direction == "Negative", -1, 1)
+    table$effect <- -log10(pmax(table$Significance, .Machine$double.xmin)) * ifelse(table$Direction == "Negative", -1, 1)
     display <- if ("Description" %in% names(table)) as.character(table$Description) else table$SourcePathwayID
     missing_label <- is.na(display) | !nzchar(display)
     display[missing_label] <- table$SourcePathwayID[missing_label]
@@ -51,8 +67,8 @@ generate_gsea_lollipop_plot <- function(gsea_data_input_df,
     table$row <- max(centres) - centres + 1
     palette <- c(Positive = positive_color %||% bar_fill_low_hex,
                  Negative = negative_color %||% "#BFD7E6")
-    tick_label <- if (q_column[1L] %in% c("qvalue", "qvalues")) "q" else "adjusted P"
-    ggplot2::ggplot(table, ggplot2::aes(y = .data$row, x = .data$effect, fill = .data$Direction)) +
+    tick_label <- if (significance_column %in% q_columns) "q" else "adjusted P"
+    plot <- ggplot2::ggplot(table, ggplot2::aes(y = .data$row, x = .data$effect, fill = .data$Direction)) +
         ggplot2::geom_col(orientation = "y", width = 0.72) +
         ggplot2::geom_vline(xintercept = 0, linewidth = atop_axis_linewidth) +
         ggplot2::geom_point(ggplot2::aes(size = abs(.data$NES)), shape = 21, stroke = 0) +
@@ -69,4 +85,6 @@ generate_gsea_lollipop_plot <- function(gsea_data_input_df,
         atop_plot_text_theme(base_font_size, font_family) +
         ggplot2::theme(plot.title.position = "plot", legend.position = "bottom", legend.key.height = grid::unit(3, "mm"),
             axis.line.y = ggplot2::element_blank(), axis.ticks.y = ggplot2::element_blank())
+    attr(plot, "atop_significance_column") <- significance_column
+    plot
 }

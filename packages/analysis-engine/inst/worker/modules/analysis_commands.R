@@ -1,5 +1,5 @@
-health_result <- function() {
-    source_modules(c("analysis", "gsea", "plotting"))
+health_result <- function(request) {
+    source_modules()
     packages <- list(
         jsonlite = TRUE,
         dplyr = requireNamespace("dplyr", quietly = TRUE),
@@ -27,33 +27,60 @@ health_result <- function() {
     )
 }
 
-inspect_file <- function(request) {
-    preview <- read_screen_file(request$path, preview_rows = 30L)
+run_with_input_snapshot <- function(request, field, handler) {
+    source <- request[[field]]
+    if (!is.character(source) || length(source) != 1L || !nzchar(source) || !file.exists(source)) {
+        stop(if (field == "gmtPath") "Select a valid GMT file before running GSEA" else "A data file path is required")
+    }
+    source <- normalizePath(enc2utf8(source), mustWork = TRUE)
+    artifact_dir <- request[["artifactDir"]]
+    persistent <- !is.null(artifact_dir) && nzchar(artifact_dir)
+    root <- if (persistent) artifact_dir else tempdir()
+    dir.create(root, recursive = TRUE, showWarnings = FALSE)
+    staging <- tempfile("input-", tmpdir = root)
+    if (!dir.create(staging)) stop("Could not prepare the analysis input")
+    keep <- FALSE
+    on.exit(if (!keep) unlink(staging, recursive = TRUE), add = TRUE)
+
+    target <- file.path(staging, basename(source))
+    if (!file.copy(source, target, copy.mode = FALSE)) stop("Could not capture the analysis input")
+    request[[field]] <- normalizePath(target, mustWork = TRUE)
+    request[["inputSha256"]] <- digest::digest(file = target, algo = "sha256", serialize = FALSE)
+    expected <- request[["expectedInputSha256"]]
+    if (!is.null(expected) && !identical(expected, request[["inputSha256"]])) {
+        label <- if (field == "gmtPath") "GMT file" else "count matrix"
+        stop("The saved ", label, " has changed. Select the file again to use its current contents.", call. = FALSE)
+    }
+    result <- handler(request)
+    if (persistent) {
+        result$inputSnapshot <- request[[field]]
+        keep <- TRUE
+    }
+    result
+}
+
+screen_preview_rows <- 30L
+
+screen_input_preview <- function(path, data) {
+    preview <- compact_table(data, rows = screen_preview_rows)
     list(
-        path = normalizePath(request$path, mustWork = TRUE),
-        fileName = basename(request$path),
-        columns = names(preview),
+        columns = names(data),
         preview = preview,
         previewRows = nrow(preview),
-        fileSize = as.numeric(file.info(request$path)$size)
+        fileSize = as.numeric(file.info(path)$size)
     )
 }
 
-analysis_defaults <- function() {
-    list(
-        gRNA_col = "gRNA",
-        gene_col = "Gene",
-        sequence_col = NULL,
-        condition1_replicate_cols = character(),
-        condition2_replicate_cols = character(),
-        N_perm = 100000L,
-        pseudo_count_lfc = 1,
-        min_sgrna_threshold = 3L,
-        user_engine_choice = "cpp",
-        skip_normalization = FALSE,
-        diff_score_col1 = NULL,
-        diff_score_col2 = NULL
-    )
+inspect_file <- function(request) {
+    read_preview <- function(input) {
+        data <- read_screen_file(input$path, preview_rows = screen_preview_rows)
+        c(list(
+            path = normalizePath(request$path, mustWork = TRUE),
+            fileName = basename(request$path)
+        ), screen_input_preview(input$path, data))
+    }
+    if (is.null(request[["expectedInputSha256"]])) return(read_preview(request))
+    run_with_input_snapshot(request[c("path", "expectedInputSha256")], "path", read_preview)
 }
 
 merge_defaults <- function(values, defaults) {
@@ -64,27 +91,29 @@ merge_defaults <- function(values, defaults) {
 
 process_data <- function(request) {
     source_modules("analysis")
-    params <- merge_defaults(request$parameters, analysis_defaults())
+    params <- merge_defaults(request$parameters, request_defaults$screen)
     with_mageck <- isTRUE(params$run_mageck)
     params$run_mageck <- NULL
+    params$progress_callback <- NULL
     raw <- read_screen_file(request$path)
-    if (identical(params$user_engine_choice, "cpp") && exists("initialize_cpp_engine", mode = "function")) {
-        try(with_captured_progress(initialize_cpp_engine()), silent = TRUE)
-    }
-    result <- with_captured_progress(do.call(
+    input_preview <- screen_input_preview(request$path, raw)
+    progress <- worker_progress(request[["id"]])
+    result <- do.call(
         perform_crispr_screen_analysis,
-        c(list(raw_data_df = raw), params)
-    ))
-    mageck <- if (with_mageck) run_mageck_rra(raw, result$params, request$artifactDir)
+        c(list(raw_data_df = raw, progress_callback = progress), params)
+    )
+    mageck <- if (with_mageck) {
+        tryCatch(run_mageck_rra(raw, result$params, request$artifactDir), error = function(error) {
+            if (!isTRUE(request[["allowMageckFailure"]])) stop(error)
+            progress("MAGeCK RRA failed. Saving the ATOP results.")
+            list(settings = list(status = "failed", error = conditionMessage(error)))
+        })
+    }
     result$params$run_mageck <- with_mageck
     result$params$mageck <- mageck$settings
-    result$params$r_version <- as.character(getRversion())
-    result$params$software_version <- read.dcf(file.path(analysis_root, "DESCRIPTION"), fields = "Version")[[1L]]
-    result$params$input_sha256 <- digest::digest(file = request$path, algo = "sha256", serialize = FALSE)
-    lock_path <- if (file.exists(file.path(runtime_root, "renv.lock"))) file.path(runtime_root, "renv.lock") else file.path(analysis_root, "..", "..", "renv.lock")
-    if (file.exists(lock_path)) result$params$renv_lock_sha256 <- digest::digest(file = lock_path, algo = "sha256", serialize = FALSE)
-    state$data_processing <- result
-    state$last_input_path <- normalizePath(request$path, mustWork = TRUE)
+    result$params$input_sha256 <- request$inputSha256
+    result$params <- with_runtime_provenance(result$params)
+    result$checkpointId <- new_checkpoint_id()
     artifacts <- list(
         normalizedCountsRds = save_rds_artifact(result$normalized_counts, request$artifactDir, "normalized_counts.rds"),
         analysisStateRds = save_rds_artifact(result, request$artifactDir, "analysis_state.rds")
@@ -95,8 +124,10 @@ process_data <- function(request) {
         jsonlite::write_json(result$params, target, auto_unbox = TRUE, pretty = TRUE, digits = NA, null = "null")
         artifacts$settings <- target
     }
-    list(
+    response <- list(
         status = "completed",
+        checkpointId = result$checkpointId,
+        inputPreview = input_preview,
         summary = list(
             processedSgrnaRows = nrow(result$processed_sg_data),
             geneRows = nrow(result$gene_summary_data),
@@ -114,60 +145,49 @@ process_data <- function(request) {
         ),
         artifacts = artifacts[!vapply(artifacts, is.null, logical(1))]
     )
-}
-
-gsea_defaults <- function() {
-    list(
-        clp_n_permutations = 1000L,
-        clp_pvalue_cutoff = 1,
-        clp_min_gene_set_size = 15L,
-        max_gene_set_size = 500L,
-        clp_seed_logical = TRUE,
-        permutation_seed = 123L,
-        clp_by = "multilevel"
-    )
+    response$pairedCountColumns <- paired_count_columns(result)
+    set_screen_state(result, artifacts$analysisStateRds)
+    response
 }
 
 run_gsea <- function(request) {
     source_modules("gsea")
-    if (is.null(state$data_processing)) stop("Complete data processing before running GSEA")
-    if (is.null(request$gmtPath) || !file.exists(request$gmtPath)) stop("Select a valid GMT file before running GSEA")
-    params <- merge_defaults(request$parameters, gsea_defaults())
-    result <- with_captured_progress(do.call(
+    recover_project_state(request)
+    screen <- state$workspace$screen$result
+    if (is.null(screen)) stop("Complete data processing before running GSEA")
+    params <- merge_defaults(request$parameters, request_defaults$gsea)
+    params$progress_callback <- NULL
+    result <- do.call(
         perform_gsea_analysis_clusterprofiler,
         c(
             list(
-                gene_summary_df = state$data_processing$gene_summary_data,
+                gene_summary_df = screen$gene_summary_data,
                 gmt_file_path = request$gmtPath,
-                gene_id_column = state$data_processing$params$gene_col
+                gene_id_column = screen$params$gene_col,
+                progress_callback = worker_progress(request[["id"]])
             ),
             params
         )
-    ))
-    params$method_used <- if (identical(params$clp_by, "permute")) "permute" else "multilevel"
-    params$permutation_count_used <- if (params$method_used == "permute") params$clp_n_permutations else NULL
-    params$multilevel_simple_permutations <- if (params$method_used == "multilevel") 1000L else NULL
-    state$gsea <- result
+    )
+    result$parameters$gmt_sha256 <- request$inputSha256
+    result$parameters <- with_runtime_provenance(result$parameters)
+    result$checkpointId <- new_checkpoint_id()
+    result$screenCheckpointId <- screen[["checkpointId"]]
     artifacts <- list(
         gseaPositiveRds = save_rds_artifact(result$gsea_object_positive, request$artifactDir, "gsea_positive.rds"),
         gseaNegativeRds = save_rds_artifact(result$gsea_object_negative, request$artifactDir, "gsea_negative.rds"),
         gseaStateRds = save_rds_artifact(result, request$artifactDir, "gsea_state.rds")
     )
-    list(
+    response <- list(
         status = "completed",
-        parameters = params,
+        checkpointId = result$checkpointId,
+        parameters = result$parameters,
         positive = compact_table(result$gsea_results_positive_df),
         negative = compact_table(result$gsea_results_negative_df),
+        pathwayHighlights = pathway_highlights(result),
         artifacts = artifacts[!vapply(artifacts, is.null, logical(1))]
     )
-}
-
-restore_project_state <- function(request) {
-    params <- request$parameters %||% list()
-    analysis_path <- params$analysisStateRds %||% NULL
-    gsea_path <- params$gseaStateRds %||% NULL
-    if (is.null(analysis_path) || !file.exists(analysis_path)) stop("The saved ATOP analysis state is unavailable")
-    state$data_processing <- readRDS(normalizePath(analysis_path, mustWork = TRUE))
-    state$gsea <- if (!is.null(gsea_path) && file.exists(gsea_path)) readRDS(normalizePath(gsea_path, mustWork = TRUE)) else NULL
-    list(status = "restored", analysis = TRUE, gsea = !is.null(state$gsea))
+    response$screenCheckpointId <- result[["screenCheckpointId"]]
+    set_pathway_state(result, artifacts$gseaStateRds)
+    response
 }

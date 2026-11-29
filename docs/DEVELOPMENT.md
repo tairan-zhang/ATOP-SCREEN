@@ -1,53 +1,42 @@
-# Build from source on an Apple silicon Mac
+# Build ATOP-SCREEN from source
 
-For normal use, [install the Mac app](INSTALL.md). To work on the source, use Git, Node.js 22.19.0 with npm 10, and the Xcode Command Line Tools (including Python 3, `otool`, `install_name_tool` and `codesign`).
-
-## Desktop development and packaging
-
-The matching DMG supplies the prebuilt R framework, analysis library and MAGeCK runtime. Install the app in Applications, then run the following in Terminal:
+The [macOS installer](INSTALL.md) bundles R, the C++ engine and MAGeCK. On an Apple silicon Mac with macOS 14 or later, install Node.js 22 with npm 10 and the Xcode Command Line Tools before building the desktop app.
 
 ```sh
-git clone --branch v0.1.3 https://github.com/tairan-zhang/ATOP-SCREEN.git
+git clone --branch v0.1.4 https://github.com/tairan-zhang/ATOP-SCREEN.git
 cd ATOP-SCREEN
-runtime=packaging/runtime/macos-arm64
-resources="/Applications/ATOP SCREEN.app/Contents/Resources/atop"
-mkdir -p "$runtime/analysis"
-ditto "$resources/runtime" "$runtime/runtime"
-ditto "$resources/analysis/lib" "$runtime/analysis/lib"
-ditto "$resources/mageck" "$runtime/mageck"
 npm ci
-npm run verify
+bash scripts/provision-macos-runtime.sh
+scripts/packaged-rscript-macos-arm64.sh scripts/build-macos-cpp-engine.R
 ```
 
-Launch the development interface using the copied runtime:
+Launch the desktop during development:
 
 ```sh
 export ATOP_RSCRIPT="$PWD/packaging/runtime/macos-arm64/runtime/R.framework/Resources/bin/Rscript"
 npm run dev
 ```
 
-Build a local DMG and check the app bundle:
+Build the Mac installer in `release/0.1.4/`:
 
 ```sh
 CSC_IDENTITY_AUTO_DISCOVERY=false npm run package:mac -- --publish never
-codesign --verify --deep --strict "release/0.1.3/mac-arm64/ATOP SCREEN.app"
+codesign --verify --deep --strict "release/0.1.4/mac-arm64/ATOP SCREEN.app"
 ```
 
-The installer is written to `release/0.1.3/ATOP-SCREEN-0.1.3-macos-arm64.dmg`. The packaging hook makes R subprocesses use the bundled runtime and applies an ad hoc signature. Apple Developer ID signing and notarization require separate credentials.
+The runtime provisioning script uses a versioned dependency image with a pinned SHA-256. It also accepts the local image path. Builds verify the R and MAGeCK dependencies against their locks, check the macOS target, and apply an ad hoc signature.
 
 ## Locked R sources
 
-This step is for compiling the analysis dependencies or building the analysis-worker container. The pinned GseaVis, renv and MAGeCK sources are under `packaging/sources/`. The remaining R package archives are provided as a release asset. From the repository root:
+To restore the R library or build the [analysis container](REPRODUCIBILITY.zh-CN.md), download the pinned R source archive. It is stored with the v0.1.3 release and matches the v0.1.4 R lockfile.
 
 ```sh
-curl --fail --location --output /tmp/ATOP-SCREEN-0.1.3-r-sources.tar \
+curl --fail --location --remote-name \
   https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.3/ATOP-SCREEN-0.1.3-r-sources.tar
-tar -xf /tmp/ATOP-SCREEN-0.1.3-r-sources.tar
+tar -xf ATOP-SCREEN-0.1.3-r-sources.tar
 (cd packaging/sources && shasum -a 256 -c SHA256SUMS)
 ```
 
-With R 4.6.1 and the required build toolchain, `Rscript --vanilla scripts/restore-r-runtime.R --library=/absolute/path/to/library` restores the pinned dependency set into a dedicated library. The [runtime manifest](../packaging/runtime-manifest.json), [R lockfile](../renv.lock) and [source checksums](../packaging/sources/SHA256SUMS) identify the versions and source archives.
+With R 4.6.1, restore the locked dependencies to a dedicated library with `Rscript --vanilla scripts/restore-r-runtime.R --library=/absolute/path/to/library`.
 
-## Analysis checks
-
-`python3 scripts/check-worker-designs.py` exercises the paired, shared-baseline and group-mean designs using the bundled runtimes. It checks repeatability for the R and C++ permutation engines and runs MAGeCK RRA. Source-level R tests use `Rscript --vanilla scripts/run-source-r-tests.R` with the development package `testthat` installed.
+The [R lockfile](../renv.lock), [runtime manifest](../packaging/runtime-manifest.json) and [MAGeCK lock](../packaging/locks/mageck-osx-arm64.txt) record the bundled versions and sources.

@@ -1,0 +1,5 @@
+{
+  "png": { "mimeType": "image/png", "maxMiB": 25 },
+  "svg": { "mimeType": "image/svg+xml", "maxMiB": 25 },
+  "pdf": { "mimeType": "application/pdf", "maxMiB": 50 }
+}

@@ -1,5 +1,5 @@
-import {Table} from "@atop/ui/motion/table";
-import {Button} from "@atop/ui";
+import {Table} from "../../vendor/beui/components/motion/table/index";
+import { Button } from "../../vendor/beui/components/motion/button/base";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { formatValue } from "../domain/format";
 import { Icon } from "./Icon";

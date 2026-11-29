@@ -1,28 +1,34 @@
-import {useEffect, useState} from "react";
-import type {ProcessResult} from "@atop-screen/ipc-contracts";
-import {SelectField} from "../../components/SelectField";
-import ChartWorker from "./ncs/charts.worker.js?worker&inline";
-import labels from "./ncs/labels.json";
+import { useEffect, useState } from "react";
+import type { ProcessResult } from "@atop-screen/ipc-contracts";
+import { SelectField } from "../../components/SelectField";
+import type { NcsChartReply } from "./ncs/charts.worker";
+import ChartWorker from "./ncs/charts.worker.ts?worker&inline";
+import type { NcsChartRequest } from "./ncs/model";
+import { isNcsView, ncsViews, ncsViewTitles, type NcsView } from "./ncs/spec";
 
-const titles = {density:labels.ncs_density, removal:labels.ncs_removal, scatter:labels.ncs_scatter, components:labels.ncs_components, signal:labels.ncs_signal};
-
-export function NcsChartSelector({view, onChange}: {view: string; onChange: (next: string) => void}) {
-  return <SelectField label="NCS chart" value={view} onChange={onChange} options={Object.keys(titles)} optionLabels={titles}/>;
+export function NcsChartSelector({ view, onChange }: { view: NcsView; onChange: (next: NcsView) => void }) {
+  return <SelectField label="NCS chart" value={view} options={ncsViews} optionLabels={ncsViewTitles}
+    onChange={value => { if (isNcsView(value)) onChange(value); }}/>;
 }
 
-export function NcsCharts({analysis, view}: {analysis: ProcessResult; view: string}) {
-  const [result, setResult] = useState<{charts?:Record<string,string>; error?:string}>({});
+export function NcsCharts({ analysis, view }: { analysis: ProcessResult; view: NcsView }) {
+  const [result, setResult] = useState<NcsChartReply | null>(null);
   useEffect(() => {
-    setResult({});
+    setResult(null);
     const worker = new ChartWorker();
-    worker.onmessage = event => setResult(event.data);
-    worker.onerror = event => setResult({error:event.message || "Could not draw NCS charts."});
-    const {sgrna, ncsExcluded} = analysis.tables;
-    worker.postMessage({tables:{sgrna,ncsExcluded}, parameters:analysis.summary.parameters});
+    worker.onmessage = ({ data }: MessageEvent<NcsChartReply>) => setResult(data);
+    worker.onerror = event => setResult({ status: "error", error: event.message || "Could not draw NCS charts." });
+    const { sgrna, ncsExcluded } = analysis.tables;
+    const request: NcsChartRequest = { tables: { sgrna, ncsExcluded }, parameters: analysis.summary.parameters };
+    worker.postMessage(request);
     return () => worker.terminate();
   }, [analysis]);
-  const svg = result.charts?.[view];
+
+  const svg = result?.status === "ready" ? result.charts.get(view) : undefined;
   return <section>
-    {result.error ? <p role="alert">{result.error}</p> : svg ? <img className="ncs-chart" alt={titles[view as keyof typeof titles]} src={"data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg)}/> : <p role="status">Preparing NCS plots…</p>}
+    {result?.status === "error" ? <p role="alert">{result.error}</p> :
+      result?.status === "empty" ? <p role="status">NCS data are unavailable for this run.</p> :
+      svg ? <img className="ncs-chart" alt={ncsViewTitles[view]} src={"data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg)}/> :
+      <p role="status">Preparing NCS plots…</p>}
   </section>;
 }

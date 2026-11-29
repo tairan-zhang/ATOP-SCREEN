@@ -6,7 +6,7 @@ atop_available_cores <- function() {
     max(1L, min(as.integer(detected) - 1L, 8L))
 }
 
-atop_attach_permutation_pvalues <- function(ranked_guides, gene_summary, params, progress) {
+atop_attach_permutation_pvalues <- function(ranked_guides, gene_summary, params, progress, cpp_load_error = NULL) {
     empty_pvalues <- function(summary) {
         summary$P_positive <- rep(NA_real_, nrow(summary))
         summary$P_negative <- rep(NA_real_, nrow(summary))
@@ -29,9 +29,11 @@ atop_attach_permutation_pvalues <- function(ranked_guides, gene_summary, params,
         n_cores = core_count,
         progress_callback = function(message) progress(message),
         user_engine_choice = params$user_engine_choice,
-        min_sgrna_threshold = params$min_sgrna_threshold, seed = params$permutation_seed
+        min_sgrna_threshold = params$min_sgrna_threshold, seed = params$permutation_seed,
+        cpp_load_error = cpp_load_error
     )
     attr(gene_summary, "permutation_engine") <- result$engine
+    attr(gene_summary, "cpp_fallback_reason") <- result$cpp_fallback_reason
     gene_summary$P_positive <- result$P_positive
     gene_summary$P_negative <- result$P_negative
     progress(paste("Permutation test completed in", round(as.numeric(Sys.time() - started, units = "secs"), 2), "seconds."))

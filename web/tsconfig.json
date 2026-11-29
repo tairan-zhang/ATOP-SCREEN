@@ -25,6 +25,7 @@
   },
   "include": [
     "src",
+    "../electron/preload/index.ts",
     "vite.config.ts"
   ],
   "exclude": [

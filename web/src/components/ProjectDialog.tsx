@@ -1,93 +1,114 @@
-import {Button} from "@atop/ui";
-import { CenterMorphModal, CenterMorphModalContent } from "@atop/ui/motion/center-morph-modal";
-import { useEffect, useRef, useState } from "react";
+import { Button } from "../../vendor/beui/components/motion/button/base";
+import { Input } from "../../vendor/beui/components/motion/input";
+import { CenterMorphModal, CenterMorphModalContent } from "../../vendor/beui/components/motion/center-morph-modal";
+import { useRef, useState, type FormEvent } from "react";
 import { desktopApi } from "../services/desktop-api";
-import type { ProjectFolderInspection } from "../types/atop";
+import { fileName } from "../domain/format";
+import type { ProjectFolderInspection } from "@atop-screen/ipc-contracts";
 import { Icon } from "./Icon";
+import { ErrorBanner } from "./WorkspacePrimitives";
 
 type ProjectDraft = {
   name: string;
   rootPath: string;
+  expectedProjectId: string | null;
 };
 
 type ProjectDialogProps = {
-  open: boolean;
   onClose: () => void;
-  onCreate: (draft: ProjectDraft) => void;
+  onCreate: (draft: ProjectDraft) => Promise<void>;
   required?: boolean;
+  returnFocus?: HTMLElement;
 };
 
-export function ProjectDialog({ open, onClose, onCreate, required = false }: ProjectDialogProps) {
+export function ProjectDialog({ onClose, onCreate, required = false, returnFocus }: ProjectDialogProps) {
   const [name, setName] = useState("");
-  const [rootPath, setRootPath] = useState("");
-  const [choosingFolder, setChoosingFolder] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "checking" | "creating">("idle");
   const [inspection, setInspection] = useState<ProjectFolderInspection | null>(null);
   const [error, setError] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setName("");
-    setRootPath("");
-    setInspection(null);
-    setError("");
-  }, [open]);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const canDismiss = !required && phase !== "creating";
+  const canSubmit = phase === "idle" && Boolean(name.trim() && inspection);
+  const title = !inspection ? "Choose a project folder" : inspection.existing ? "Open project" : "Create project";
+  const submitLabel = inspection?.existing
+    ? (phase === "creating" ? "Opening project…" : "Open Project")
+    : (phase === "creating" ? "Creating project…" : "Create Project");
 
   async function chooseFolder() {
-    setChoosingFolder(true);
+    if (phase !== "idle") return;
+    setPhase("checking");
     try {
       const selected = await desktopApi.pickDirectory();
       if (selected) {
         setError("");
-        const folderInspection = await desktopApi.projects.inspectFolder(selected);
-        setRootPath(folderInspection.folderPath);
-        setName(folderInspection.name);
-        setInspection(folderInspection);
-        window.requestAnimationFrame(() => nameInput.current?.select());
+        const folder = await desktopApi.projects.inspectFolder(selected);
+        setInspection(folder);
+        setName(folder.name);
+        window.requestAnimationFrame(() => {
+          if (folder.existing) submitButton.current?.focus();
+          else {
+            nameInput.current?.focus();
+            nameInput.current?.select();
+          }
+        });
       }
-    } catch (inspectionError) {
+    } catch (reason) {
       setInspection(null);
-      setError(inspectionError instanceof Error ? inspectionError.message : String(inspectionError));
+      setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setChoosingFolder(false);
+      setPhase("idle");
     }
   }
 
-  if (!open) return null;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit || !inspection) return;
+    setError("");
+    setPhase("creating");
+    try {
+      await onCreate({
+        name: name.trim(),
+        rootPath: inspection.folderPath,
+        expectedProjectId: inspection.existing ? inspection.project.id : null,
+      });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setPhase("idle");
+    }
+  }
 
   return (
-    <CenterMorphModal open onOpenChange={next => {if (!next && !required) onClose();}}>
-      <CenterMorphModalContent ariaLabel="Choose a project folder" className="screen-modal" dismissible={!required} showCloseButton={!required}>
-      <form
-        aria-labelledby="project-dialog-title"
-        className="project-dialog"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const trimmedName = name.trim();
-          if (trimmedName && rootPath && inspection) onCreate({ name: trimmedName, rootPath });
-        }}
-      >
-        <header className="project-dialog-heading"><Icon name="folder" size={23}/><h2 id="project-dialog-title">Choose a project folder</h2></header>
-        <div className="project-dialog__body">
-          <div className="project-folder-field">
-            <Button variant="secondary" className="secondary-button" disabled={choosingFolder} onClick={() => void chooseFolder()} type="button">
-              <Icon name="folder" />{choosingFolder ? "Checking…" : rootPath ? "Change Folder…" : "Choose Folder…"}
-            </Button>
-            {rootPath && <small className="project-folder-path">{rootPath}</small>}
+    <CenterMorphModal open onOpenChange={next => {if (!next && canDismiss) onClose();}}>
+      <CenterMorphModalContent ariaLabel={title} className="screen-modal project-modal" backdropClassName="workspace-modal-backdrop"
+        dismissible={canDismiss} showCloseButton={false} returnFocus={returnFocus}>
+        <form aria-labelledby="project-dialog-title" className="project-dialog" onSubmit={event => void submit(event)}>
+          <h2 id="project-dialog-title">{title}</h2>
+          {inspection && <div className="project-dialog__body">
+            <div className="project-folder-field">
+              <Icon name="folder" size={18}/>
+              <div className="project-folder-metadata">
+                <strong>{inspection.existing ? inspection.name : fileName(inspection.folderPath)}</strong>
+                <small className="project-folder-path" title={inspection.folderPath}>{inspection.folderPath}</small>
+              </div>
+              <Button variant="ghost" size="sm" disabled={phase !== "idle"} onClick={() => void chooseFolder()} type="button">
+                {phase === "checking" ? "Checking…" : "Change Folder…"}
+              </Button>
+            </div>
+            {!inspection.existing && <Input label="Project name" required disabled={phase !== "idle"}
+              ref={nameInput} value={name} onChange={setName}/>}
+            {!inspection.existing && inspection.hasOtherFiles && <small>Project files will be added to this nonempty folder.</small>}
+          </div>}
+          {error && <ErrorBanner message={error}/>}
+          <div className="project-dialog__actions">
+            {canDismiss && <Button variant="ghost" onClick={onClose} type="button">Cancel</Button>}
+            {inspection ? <Button key="submit" ref={submitButton} disabled={!canSubmit} type="submit">{submitLabel}</Button>
+              : <Button key="choose" disabled={phase !== "idle"} onClick={() => void chooseFolder()} type="button">
+                {phase === "checking" ? "Checking…" : "Choose Folder…"}
+              </Button>}
           </div>
-          {inspection && <label className="field">
-            <span className="field-label">Project name</span>
-            <input required disabled={inspection.existing} ref={nameInput} value={name} onChange={(event) => setName(event.target.value)} />
-          </label>}
-          {inspection?.existing && <small>{inspection.analysisCount} saved analyses · {inspection.historyCount} history records</small>}
-          {inspection && !inspection.existing && inspection.hasOtherFiles && <small>Project files will be added to this nonempty folder.</small>}
-          {error ? <div className="project-folder-inspection is-error"><Icon name="info" size={15} /><div><strong>Folder could not be opened</strong><span>{error}</span></div></div> : null}
-        </div>
-        <div className="project-dialog__actions">
-          {!required ? <Button variant="secondary" className="secondary-button" onClick={onClose} type="button">Cancel</Button> : null}
-          <Button className="primary-button" disabled={!name.trim() || !rootPath || !inspection} type="submit"><Icon name={inspection?.existing ? "folder" : "plus"} />{inspection?.existing ? "Open Project" : "Create Project"}</Button>
-        </div>
-      </form>
+        </form>
       </CenterMorphModalContent>
     </CenterMorphModal>
   );

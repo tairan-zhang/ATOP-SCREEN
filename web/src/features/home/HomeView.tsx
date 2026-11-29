@@ -1,4 +1,4 @@
-import type { View } from "../../types/atop";
+import type { View } from "@atop-screen/ipc-contracts";
 import { QuickAction } from "../../components/QuickAction";
 
 type HomeProps = { projectName: string; analysisReady: boolean; onNavigate: (view: View) => void };

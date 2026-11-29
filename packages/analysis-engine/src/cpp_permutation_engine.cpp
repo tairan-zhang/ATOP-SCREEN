@@ -292,15 +292,16 @@ List perform_cpp_permutation_test(
     std::exception_ptr worker_error;
     std::mutex error_mutex;
 
+    const auto permutations = static_cast<std::int64_t>(n_permutations);
     const auto worker = [&](int thread_index) {
         try {
             PermutationWorkspace workspace(scores.size(), static_cast<std::size_t>(n_genes));
             std::vector<std::uint64_t>& local_positive = positive_counts[static_cast<std::size_t>(thread_index)];
             std::vector<std::uint64_t>& local_negative = negative_counts[static_cast<std::size_t>(thread_index)];
-            const int begin_permutation = n_permutations * thread_index / resolved_threads;
-            const int end_permutation = n_permutations * (thread_index + 1) / resolved_threads;
+            const auto begin_permutation = permutations * thread_index / resolved_threads;
+            const auto end_permutation = permutations * (thread_index + 1) / resolved_threads;
 
-            for (int local_permutation = begin_permutation;
+            for (auto local_permutation = begin_permutation;
                  local_permutation < end_permutation && !cancelled.load(std::memory_order_relaxed);
                  ++local_permutation) {
                 std::copy(
@@ -378,6 +379,7 @@ List perform_cpp_permutation_test(
     NumericVector negative_extreme_counts(n_genes, 0.0);
     NumericVector valid_permutation_counts(n_genes, 0.0);
 
+    const double denominator = static_cast<double>(n_permutations) + 1.0;
     for (int gene_index = 0; gene_index < n_genes; ++gene_index) {
         if (!valid_genes[static_cast<std::size_t>(gene_index)]) {
             continue;
@@ -394,9 +396,9 @@ List perform_cpp_permutation_test(
         negative_extreme_counts[gene_index] = static_cast<double>(negative_total);
         valid_permutation_counts[gene_index] = static_cast<double>(n_permutations);
         p_positive[gene_index] = static_cast<double>(positive_total + 1U) /
-            static_cast<double>(n_permutations + 1);
+            denominator;
         p_negative[gene_index] = static_cast<double>(negative_total + 1U) /
-            static_cast<double>(n_permutations + 1);
+            denominator;
     }
 
     if (show_progress) {

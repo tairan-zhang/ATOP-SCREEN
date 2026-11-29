@@ -1,5 +1,5 @@
-import {Input} from "@atop/ui";
-import {Checkbox} from "@atop/ui/motion/checkbox";
+import { Input } from "../../vendor/beui/components/motion/input";
+import {Checkbox} from "../../vendor/beui/components/motion/checkbox";
 
 export function TextField({ label, hint, value, onChange }: { label: string; hint?: string; value: string; onChange: (value: string) => void }) {
   return <div className="field"><Input label={label} value={value} onChange={onChange}/>{hint && <small>{hint}</small>}</div>;

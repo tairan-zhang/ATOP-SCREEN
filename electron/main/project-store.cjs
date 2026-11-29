@@ -1,71 +1,144 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
+const { resolveWithin, sameFileIdentity } = require("./paths.cjs");
+const {
+  PROJECT_VERSION, isProjectId, decodeProjectManifest, createWorkspacePathRebaser,
+  currentAnalysis, currentInput, projectManifestForDisk,
+} = require("./project-manifest.cjs");
+const {
+  revisionReference, matchesSourceCheckpoint, findScreenRevision, findGseaRevision, followsScreen, selectAnalysisOutputs,
+} = require("./project-revisions.cjs");
+const { projectLockName } = require("./project-write-lock.cjs");
+const { createProjectRegistry } = require("./project-registry.cjs");
+const { readWorkspaceJson, readWorkspaceJsonRevision, readOptionalWorkspaceJson, writeNewJson, writeJsonAtomic } = require("./project-json.cjs");
+const { isRecord, screenResult, pathwayResult, inputInspection, figureResult, figurePreview } = require("./project-result-data.cjs");
 
-const PROJECT_VERSION = 2;
+function safeName(value, fallback = "screen-project", { preserveExtension = false } = {}) {
+  const limit = 80;
+  const name = String(value || fallback).trim().replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
+  if (!name || name === "." || name === "..") return fallback;
+  if (name.length <= limit) return name;
 
-function safeName(value, fallback = "screen-project") {
-  const normalized = String(value || fallback).trim().replace(/[^\p{L}\p{N}._-]+/gu, "-");
-  return normalized.replace(/^-+|-+$/g, "").slice(0, 80) || fallback;
+  const extension = preserveExtension ? path.extname(name) : "";
+  if (extension.length >= limit) return name.slice(0, limit);
+  return name.slice(0, limit - extension.length) + extension;
 }
 
-function readJson(filePath, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(filePath, "utf8"));
-  } catch (_) {
-    return fallback;
+function requireSourceCheckpoint(root, source, actual, label) {
+  if (actual == null) return;
+  const expected = source?.checkpointId ?? readOptionalWorkspaceJson(root, source?.resultFile)?.checkpointId;
+  if (!matchesSourceCheckpoint(actual, expected)) {
+    throw new Error(`The output was computed from a different ${label} revision.`);
   }
 }
 
-function writeJsonAtomic(filePath, value) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const temporaryPath = `${filePath}.${process.pid}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+function requireWorkspaceTarget(root, reference) {
+  if (!resolveWithin(root, reference, { allowMissing: true })) {
+    throw new Error("Project save location is unavailable inside its workspace.");
+  }
+  return path.resolve(root, reference);
+}
+
+function workspaceReference(root, reference) {
   try {
-    fs.renameSync(temporaryPath, filePath);
-  } catch (error) {
-    if (!error || !["EEXIST", "EPERM"].includes(error.code)) throw error;
-    fs.rmSync(filePath, { force: true });
-    fs.renameSync(temporaryPath, filePath);
+    return resolveWithin(root, reference, { allowMissing: true }) ? path.resolve(root, reference) : null;
+  } catch {
+    return null;
   }
 }
 
-function copyFile(sourcePath, targetDirectory, preferredName) {
-  if (!sourcePath || !fs.existsSync(sourcePath)) return null;
-  if (!fs.statSync(sourcePath).isFile()) return null;
+function effectiveRunSettings(config, parameters) {
+  return {
+    ...(isRecord(config) ? config : {}),
+    ...(isRecord(parameters) ? parameters : {}),
+  };
+}
+
+function readRunSettings(root, configFile, parameters, unavailableResults, label) {
+  const savedConfig = readOptionalWorkspaceJson(root, configFile);
+  const config = effectiveRunSettings(savedConfig, parameters);
+  if (configFile && !isRecord(savedConfig) && !Object.keys(config).length) unavailableResults.add(label);
+  return config;
+}
+
+function workspaceReferences(root, paths, rebase = value => value) {
+  if (!isRecord(paths)) return {};
+  return Object.fromEntries(Object.entries(paths).flatMap(([key, value]) => {
+    const file = workspaceReference(root, rebase(value));
+    return file ? [[key, file]] : [];
+  }));
+}
+
+function copySnapshotFile(sourcePath, targetDirectory) {
+  if (!sourcePath) return null;
+  const name = path.basename(sourcePath);
+  if (!fs.statSync(sourcePath, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`The project file "${name}" is unavailable for saving.`);
+  }
   fs.mkdirSync(targetDirectory, { recursive: true });
-  const targetPath = path.join(targetDirectory, safeName(preferredName || path.basename(sourcePath), "artifact"));
-  if (path.resolve(sourcePath) !== path.resolve(targetPath)) fs.copyFileSync(sourcePath, targetPath);
+  const targetPath = path.join(targetDirectory, safeName(name, "artifact", { preserveExtension: true }));
+  fs.copyFileSync(sourcePath, targetPath, fs.constants.COPYFILE_EXCL);
   return targetPath;
+}
+
+function copySnapshotInput(sourcePath, snapshotDirectory, expected) {
+  const file = copySnapshotFile(sourcePath, path.join(snapshotDirectory, "input"));
+  if (expected == null) return file;
+  if (!file) throw new Error("The project input is unavailable for checksum verification.");
+  const checksum = createHash("sha256");
+  const buffer = Buffer.alloc(1024 * 1024);
+  const descriptor = fs.openSync(file, "r");
+  try {
+    for (let size = fs.readSync(descriptor, buffer); size > 0; size = fs.readSync(descriptor, buffer)) {
+      checksum.update(buffer.subarray(0, size));
+    }
+  } finally {
+    fs.closeSync(descriptor);
+  }
+  if (checksum.digest("hex") !== expected) {
+    throw new Error("The project input checksum differs from the input used for analysis.");
+  }
+  return file;
 }
 
 function copyArtifacts(artifacts, targetDirectory) {
   if (!artifacts || typeof artifacts !== "object") return undefined;
-  const copied = {};
-  for (const [key, sourcePath] of Object.entries(artifacts)) {
-    if (typeof sourcePath !== "string") continue;
-    const targetPath = copyFile(sourcePath, targetDirectory, path.basename(sourcePath));
-    if (targetPath) copied[key] = targetPath;
-  }
-  return Object.keys(copied).length ? copied : undefined;
+
+  const copies = new Map();
+  const entries = Object.entries(artifacts).filter(([, file]) => typeof file === "string");
+  if (!entries.length) return undefined;
+  return Object.fromEntries(entries.map(([key, sourcePath]) => {
+    if (!sourcePath) throw new Error(`The project artifact "${key}" is unavailable for saving.`);
+    if (!copies.has(sourcePath)) copies.set(sourcePath, copySnapshotFile(sourcePath, targetDirectory));
+    return [key, copies.get(sourcePath)];
+  }));
+}
+
+function isSavedHistoryEntry(entry) {
+  return isRecord(entry) && typeof entry.id === "string" && entry.id.trim().length > 0;
 }
 
 function createProjectStore({ app }) {
-  const projectsRoot = path.join(app.getPath("userData"), "projects");
-  const registryPath = path.join(projectsRoot, "registry.json");
-  fs.mkdirSync(projectsRoot, { recursive: true });
-
-  function readRegistry() {
-    const registry = readJson(registryPath, { version: PROJECT_VERSION, projects: [] });
-    return Array.isArray(registry.projects) ? registry.projects : [];
-  }
-
-  function writeRegistry(projects) {
-    writeJsonAtomic(registryPath, { version: PROJECT_VERSION, projects });
-  }
+  const registry = createProjectRegistry(app.getPath("userData"), readProjectManifest);
 
   function manifestPathFor(workspacePath) {
     return path.join(workspacePath, "manifest.json");
+  }
+
+  function readProjectManifest(manifestPath) {
+    const workspacePath = path.dirname(manifestPath);
+    try {
+      const { value, version } = readWorkspaceJsonRevision(workspacePath, path.basename(manifestPath));
+      return { manifest: version ? decodeProjectManifest(value, workspacePath) : undefined, version };
+    } catch {
+      return { manifest: null };
+    }
+  }
+
+  function writeProjectManifest(manifest, expectedVersion, beforePublish) {
+    const destination = requireWorkspaceTarget(manifest.workspacePath, manifestPathFor(manifest.workspacePath));
+    writeJsonAtomic(destination, projectManifestForDisk(manifest), { expectedVersion, beforePublish });
   }
 
   function requireProjectFolder(folderPath) {
@@ -86,86 +159,82 @@ function createProjectStore({ app }) {
     };
   }
 
-  function registerManifest(manifestPath, projectId) {
-    const normalizedManifestPath = path.resolve(manifestPath);
-    writeRegistry([
-      { id: projectId, manifestPath: normalizedManifestPath },
-      ...readRegistry().filter((entry) => entry.id !== projectId && path.resolve(entry.manifestPath || "") !== normalizedManifestPath),
-    ]);
+  function ensureProjectDirectories(workspacePath) {
+    const directories = projectDirectories(workspacePath);
+    const targets = Object.values(directories).map((directory) => requireWorkspaceTarget(workspacePath, directory));
+    for (const target of targets) fs.mkdirSync(target, { recursive: true });
+    return directories;
   }
 
-  function rebaseWorkspacePaths(value, oldRoot, newRoot) {
-    if (!oldRoot || path.resolve(oldRoot) === path.resolve(newRoot)) return value;
-    if (typeof value === "string" && path.isAbsolute(value)) {
-      const relative = path.relative(path.resolve(oldRoot), path.resolve(value));
-      if (relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))) return path.join(newRoot, relative);
-      return value;
+  function readProjectHistory(manifest, { allowUnavailable = false } = {}) {
+    try {
+      const history = readWorkspaceJson(manifest.workspacePath, manifest.historyFile || "history.json");
+      if (history === undefined && !manifest.historyFile) return [];
+      if (!Array.isArray(history) || !history.every(isSavedHistoryEntry)) {
+        throw new Error("Expected a saved history list with entry IDs.");
+      }
+      return history;
+    } catch (error) {
+      if (allowUnavailable) return null;
+      throw new Error("The saved project history could not be read.", { cause: error });
     }
-    if (Array.isArray(value)) return value.map((item) => rebaseWorkspacePaths(item, oldRoot, newRoot));
-    if (value && typeof value === "object") {
-      for (const key of Object.keys(value)) value[key] = rebaseWorkspacePaths(value[key], oldRoot, newRoot);
+  }
+
+  function historyForSave(manifest, { history, historyEntry }) {
+    const legacy = historyEntry === undefined;
+    if (legacy && history == null) return undefined;
+    if (!legacy) {
+      if (!isRecord(historyEntry)) throw new TypeError("History entry must be an object");
+      if (!isSavedHistoryEntry(historyEntry)
+          || ["label", "detail", "view", "createdAt"].some(field => typeof historyEntry[field] !== "string")) {
+        throw new TypeError("Invalid history entry");
+      }
     }
-    return value;
-  }
+    const submitted = legacy ? history : [historyEntry];
+    if (!Array.isArray(submitted)) throw new TypeError("Project history must be a list.");
+    if (submitted.length === 0) return undefined;
 
-  function getEntry(projectId) {
-    return readRegistry().find((entry) => entry.id === projectId) || null;
-  }
-
-  function requireManifest(projectId) {
-    const entry = getEntry(projectId);
-    if (!entry || !entry.manifestPath || !fs.existsSync(entry.manifestPath)) throw new Error("Project workspace was not found");
-    const manifest = readJson(entry.manifestPath, null);
-    if (!manifest || manifest.id !== projectId) throw new Error("Project manifest is invalid");
-    ensureAnalysisRecords(manifest);
-    return { entry, manifest };
-  }
-
-  function ensureAnalysisRecords(manifest) {
-    if (Array.isArray(manifest.analyses)) return manifest.analyses;
-    const legacyAnalysis = manifest.screen ? [{
-      id: "analysis-legacy",
-      name: manifest.analysisName || "Screen analysis",
-      directory: "screen",
-      screen: manifest.screen,
-      input: manifest.input,
-      completedAt: manifest.screen.completedAt || manifest.completedAt || null,
-      gseaRuns: manifest.gsea ? [{ id: "gsea-legacy", name: "Pathway enrichment", ...manifest.gsea }] : [],
-    }] : [];
-    manifest.version = PROJECT_VERSION;
-    manifest.analyses = legacyAnalysis;
-    manifest.currentAnalysisId = legacyAnalysis[0]?.id || null;
-    return manifest.analyses;
+    const previous = readProjectHistory(manifest);
+    // Older clients prepended one new entry to their cached copy of the list.
+    const bootstrap = legacy && !manifest.historyFile && previous.length === 0;
+    const candidates = bootstrap ? submitted : submitted.slice(0, 1);
+    const seen = new Set(previous.map(entry => entry.id));
+    const additions = [];
+    for (const entry of candidates) {
+      if (!isSavedHistoryEntry(entry)) throw new TypeError("Invalid project history entry.");
+      if (seen.has(entry.id)) continue;
+      additions.push(entry);
+      seen.add(entry.id);
+    }
+    return additions.length ? [...additions, ...previous].slice(0, 20) : previous;
   }
 
   function inspectProjectFolder(folderPath) {
     const workspacePath = requireProjectFolder(folderPath);
     const manifestPath = manifestPathFor(workspacePath);
     const folderName = path.basename(workspacePath);
-    const entries = fs.readdirSync(workspacePath).filter((entry) => entry !== ".DS_Store");
-    if (!fs.existsSync(manifestPath)) {
+    const entries = fs.readdirSync(workspacePath).filter((entry) => entry !== ".DS_Store" && entry !== projectLockName);
+    const { manifest } = readProjectManifest(manifestPath);
+    if (manifest === undefined) {
       return { existing: false, folderPath: workspacePath, name: folderName, historyCount: 0, analysisCount: 0, hasOtherFiles: entries.length > 0 };
     }
-    const manifest = readJson(manifestPath, null);
-    if (!manifest || typeof manifest.id !== "string" || (manifest.engine && manifest.engine !== "atop")) {
+    if (!manifest) {
       throw new Error("The selected folder contains an invalid ATOP project manifest");
     }
-    const analyses = ensureAnalysisRecords(manifest);
-    const historyPath = manifest.historyFile ? path.join(workspacePath, manifest.historyFile) : path.join(workspacePath, "history.json");
-    const history = readJson(historyPath, []);
+    const history = readProjectHistory(manifest, { allowUnavailable: true });
     return {
       existing: true,
       folderPath: workspacePath,
       name: manifest.name || folderName,
-      historyCount: Array.isArray(history) ? history.length : 0,
-      analysisCount: analyses.length,
+      historyCount: history?.length ?? 0,
+      analysisCount: manifest.analyses.length,
       hasOtherFiles: true,
-      project: projectSummary({ ...manifest, workspacePath }),
+      project: projectSummary(manifest),
     };
   }
 
   function projectSummary(manifest) {
-    const analyses = ensureAnalysisRecords(manifest).map((analysis) => ({
+    const analyses = manifest.analyses.map((analysis) => ({
       id: analysis.id,
       name: analysis.name,
       completedAt: analysis.completedAt || null,
@@ -179,9 +248,9 @@ function createProjectStore({ app }) {
       workspacePath: manifest.workspacePath,
       engine: "atop",
       status: manifest.status || "draft",
-      analysisCount: Number(manifest.analysisCount || 0),
+      analysisCount: analyses.length,
       analyses,
-      inputFileName: manifest.input?.fileName || "",
+      inputFileName: currentInput(manifest)?.fileName || "",
       createdAt: manifest.createdAt,
       updatedAt: manifest.updatedAt,
       completedAt: manifest.completedAt || null,
@@ -189,253 +258,363 @@ function createProjectStore({ app }) {
   }
 
   function listProjects() {
-    const registeredEntries = readRegistry();
-    const validEntries = [];
-    const projects = [];
-    for (const entry of registeredEntries) {
-      if (!entry.manifestPath || !fs.existsSync(entry.manifestPath)) continue;
-      const manifest = readJson(entry.manifestPath, null);
-      if (!manifest || manifest.id !== entry.id) continue;
-      ensureAnalysisRecords(manifest);
-      validEntries.push(entry);
-      projects.push(projectSummary(manifest));
-    }
-    if (validEntries.length !== registeredEntries.length) writeRegistry(validEntries);
-    return projects.sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)));
+    return registry.available().map(projectSummary)
+      .sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)));
   }
 
   function createProject(input = {}) {
-    const workspacePath = requireProjectFolder(input.folderPath);
-    const existingManifestPath = manifestPathFor(workspacePath);
-    if (fs.existsSync(existingManifestPath)) {
-      const manifest = readJson(existingManifestPath, null);
-      if (!manifest || typeof manifest.id !== "string" || (manifest.engine && manifest.engine !== "atop")) {
-        throw new Error("The selected folder contains an invalid ATOP project manifest");
-      }
-      const oldWorkspacePath = manifest.workspacePath;
-      rebaseWorkspacePaths(manifest, oldWorkspacePath, workspacePath);
-      manifest.workspacePath = workspacePath;
-      manifest.directories = projectDirectories(workspacePath);
-      for (const directory of Object.values(manifest.directories)) fs.mkdirSync(directory, { recursive: true });
-      manifest.version = PROJECT_VERSION;
-      ensureAnalysisRecords(manifest);
-      writeJsonAtomic(existingManifestPath, manifest);
-      registerManifest(existingManifestPath, manifest.id);
-      return projectSummary(manifest);
+    if (input.expectedProjectId != null && !isProjectId(input.expectedProjectId)) {
+      throw new TypeError("Invalid expected project id");
     }
-    const id = randomUUID();
-    const folderName = path.basename(workspacePath);
-    const name = String(input.name || folderName).trim().slice(0, 120) || folderName;
-    const directories = projectDirectories(workspacePath);
-    for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
-    const now = new Date().toISOString();
-    const manifest = {
-      version: PROJECT_VERSION,
-      id,
-      name,
-      engine: "atop",
-      status: "draft",
-      analysisCount: 0,
-      workspacePath,
-      directories,
-      input: null,
-      screen: null,
-      gsea: null,
-      analyses: [],
-      currentAnalysisId: null,
-      plots: [],
-      createdAt: now,
-      updatedAt: now,
-      completedAt: null,
-    };
+    const workspacePath = requireProjectFolder(input.folderPath);
     const manifestPath = manifestPathFor(workspacePath);
-    writeJsonAtomic(manifestPath, manifest);
-    registerManifest(manifestPath, id);
-    return projectSummary(manifest);
+    return projectSummary(registry.register(manifestPath, () => initializeProject(manifestPath, input)));
+  }
+
+  function initializeProject(manifestPath, { name: projectName, expectedProjectId }) {
+    const workspacePath = path.dirname(manifestPath);
+    const { manifest: existing, version } = readProjectManifest(manifestPath);
+    let manifest = existing;
+    if (manifest === null) throw new Error("The selected folder contains an invalid ATOP project manifest");
+    if (expectedProjectId !== undefined && expectedProjectId !== (manifest?.id ?? null)) {
+      throw new Error("The project folder changed. Choose the folder again to review its contents.");
+    }
+    if (!manifest) {
+      const folderName = path.basename(workspacePath);
+      const name = String(projectName || folderName).trim().slice(0, 120) || folderName;
+      const now = new Date().toISOString();
+      manifest = {
+        id: randomUUID(),
+        name,
+        engine: "atop",
+        status: "draft",
+        workspacePath,
+        analyses: [],
+        currentAnalysisId: null,
+        plots: [],
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+      };
+    }
+    manifest.directories = ensureProjectDirectories(workspacePath);
+    manifest.version = PROJECT_VERSION;
+    writeProjectManifest(manifest, version);
+    return manifest;
   }
 
   function openProject(projectId, selection = {}) {
-    const { manifest } = requireManifest(projectId);
-    const readStateFile = (relativePath) => relativePath ? readJson(path.join(manifest.workspacePath, relativePath), null) : null;
-    const analyses = ensureAnalysisRecords(manifest);
-    const selectedAnalysis = analyses.find((record) => record.id === selection.analysisId)
-      || analyses.find((record) => record.id === manifest.currentAnalysisId)
-      || analyses.at(-1)
-      || null;
-    const gseaRuns = selectedAnalysis?.gseaRuns || [];
-    const selectedGsea = gseaRuns.find((record) => record.id === selection.gseaId)
-      || gseaRuns.find((record) => record.id === selectedAnalysis?.currentGseaId)
-      || gseaRuns.at(-1)
-      || null;
-    const currentGsea = selectedGsea || (!selectedAnalysis ? manifest.gsea : null);
-    const selectedPlot = (manifest.plots || []).filter((plot) => !plot.analysisId || plot.analysisId === selectedAnalysis?.id).at(-1)
-      || (!manifest.latestPlot?.analysisId || manifest.latestPlot.analysisId === selectedAnalysis?.id ? manifest.latestPlot : null)
-      || null;
+    const manifest = registry.open(projectId);
+    const root = manifest.workspacePath;
+    const unavailableResults = new Set();
+    function readResult(reference, label, decode, { checkpointId, allowStoredNull = false } = {}) {
+      if (!reference) return null;
+      const stored = readOptionalWorkspaceJson(root, reference);
+      // Earlier snapshots indexed a JSON null file when optional metadata was omitted.
+      if (stored === null && allowStoredNull) return null;
+      const result = decode(stored);
+      if (result && (checkpointId == null || result.checkpointId === checkpointId)) return result;
+      unavailableResults.add(label);
+      return null;
+    }
+    const rebaseLegacyPath = createWorkspacePathRebaser(root, manifest.previousWorkspacePaths);
+    function savedPaths(indexed, legacy) {
+      if (indexed != null) return workspaceReferences(root, indexed);
+      if (legacy != null) return workspaceReferences(root, legacy, rebaseLegacyPath);
+      return undefined;
+    }
+    const selectedAnalysis = manifest.analyses.find((record) => record.id === selection.analysisId)
+      || currentAnalysis(manifest);
+    const { screen, input, gsea: currentGsea, plots } = selectAnalysisOutputs(
+      manifest, selectedAnalysis, selection.gseaId,
+    );
+    const inspection = readResult(screen?.inspectionFile, "inspection", (result) =>
+      inputInspection(result, input?.fileName || "Count matrix"), { allowStoredNull: true });
+    const analysis = readResult(screen?.resultFile, "screen", screenResult, { checkpointId: screen?.checkpointId });
+    const analysisStateId = screen?.checkpointId ?? analysis?.checkpointId;
+    const gsea = readResult(currentGsea?.resultFile, "gsea", value => {
+      if (analysisStateId != null && !matchesSourceCheckpoint(value?.screenCheckpointId, analysisStateId)) return null;
+      return pathwayResult(value);
+    }, { checkpointId: currentGsea?.checkpointId });
+    const screenArtifacts = savedPaths(screen?.artifacts, analysis?.artifacts);
+    const gseaArtifacts = savedPaths(currentGsea?.artifacts, gsea?.artifacts);
+    const analysisStateRds = screenArtifacts?.analysisStateRds ?? null;
+    const gseaStateRds = screen ? gseaArtifacts?.gseaStateRds ?? null : null;
+    const gseaStateId = currentGsea?.checkpointId ?? gsea?.checkpointId;
+
+    function readFigure(plot) {
+      const pathwayCheckpointId = plot.gseaResultFile && plot.gseaResultFile === currentGsea?.resultFile
+        ? gseaStateId : undefined;
+      const visualization = readResult(plot.visualizationFile, "figure", value => {
+        if (!matchesSourceCheckpoint(value?.screenCheckpointId, analysisStateId)
+            || !matchesSourceCheckpoint(value?.gseaCheckpointId, pathwayCheckpointId)) return null;
+        return figureResult(value, plot);
+      });
+      const artifact = readResult(plot.artifactFile, "figure", result => figurePreview(result, plot), { allowStoredNull: true });
+      const assets = savedPaths(plot.assets, visualization?.assets ?? artifact?.paths) ?? {};
+      const title = visualization?.title ?? artifact?.title ?? (typeof plot.title === "string" ? plot.title : "Figure");
+      const hasAssets = Object.keys(assets).length > 0;
+      return {
+        visualization: visualization ? { ...visualization, assets }
+          : hasAssets && typeof plot.type === "string"
+            ? { status: "completed", plotType: plot.type, title, assets } : null,
+        artifact: artifact ? { ...artifact, paths: assets }
+          : hasAssets ? { id: plot.id ?? plot.visualizationFile, title, paths: assets } : null,
+      };
+    }
+    const figures = plots.map(readFigure);
+    const latestFigure = figures[0] ?? { visualization: null, artifact: null };
+    const inputReference = input?.path ?? rebaseLegacyPath(inspection?.path);
+    const screenPath = workspaceReference(root, inputReference) ?? "";
+    const screenConfig = screen
+      ? readRunSettings(root, screen.configFile, analysis?.summary.parameters, unavailableResults, "screenSettings")
+      : null;
+    const gseaRun = currentGsea ? {
+      gmtPath: workspaceReference(root, currentGsea.sourcePath) ?? "",
+      config: readRunSettings(root, currentGsea.configFile, gsea?.parameters, unavailableResults, "gseaSettings"),
+    } : null;
+    const history = readProjectHistory(manifest, { allowUnavailable: true });
+    if (!history) unavailableResults.add("history");
     return {
       project: projectSummary(manifest),
+      ...(unavailableResults.size ? { unavailableResults: [...unavailableResults] } : {}),
       workspace: {
         activeAnalysisId: selectedAnalysis?.id || null,
-        activeGseaId: selectedGsea?.id || null,
-        screenPath: selectedAnalysis?.input?.path || manifest.input?.path || "",
-        inspection: readStateFile(selectedAnalysis?.screen?.inspectionFile || manifest.screen?.inspectionFile),
-        analysis: readStateFile(selectedAnalysis?.screen?.resultFile || manifest.screen?.resultFile),
-        gsea: readStateFile(currentGsea?.resultFile),
-        gseaRun: currentGsea ? { gmtPath: currentGsea.sourcePath || "", config: readStateFile(currentGsea.configFile) || {} } : null,
-        visualization: readStateFile(selectedPlot?.visualizationFile),
-        artifact: readStateFile(selectedPlot?.artifactFile),
-        history: readStateFile(manifest.historyFile) || [],
+        activeGseaId: currentGsea?.id || null,
+        screenResultFile: screen?.resultFile || null,
+        gseaResultFile: currentGsea?.resultFile || null,
+        screenPath,
+        screenConfig,
+        inspection: inspection && { ...inspection, path: screenPath },
+        analysis: analysis && (screenArtifacts ? { ...analysis, artifacts: screenArtifacts } : analysis),
+        gsea: gsea && (gseaArtifacts ? { ...gsea, artifacts: gseaArtifacts } : gsea),
+        gseaRun,
+        figures,
+        ...latestFigure,
+        history: history ?? [],
       },
       restore: {
-        analysisStateRds: selectedAnalysis?.screen?.artifacts?.analysisStateRds || manifest.screen?.artifacts?.analysisStateRds || null,
-        gseaStateRds: currentGsea?.artifacts?.gseaStateRds || null,
+        analysisStateRds,
+        gseaStateRds,
+        ...(analysisStateRds && typeof analysisStateId === "string" ? { analysisStateId } : {}),
+        ...(gseaStateRds && typeof gseaStateId === "string" ? { gseaStateId } : {}),
       },
     };
   }
 
-  function saveAnalysis(payload) {
-    const { manifest } = requireManifest(payload.projectId);
+  function commitSnapshot({ manifest, version }, baseDirectory, history, prepare) {
+    const root = manifest.workspacePath;
+    const statOptions = { bigint: true, throwIfNoEntry: false };
+    const workspaceIdentity = fs.statSync(root, statOptions);
+    const base = requireWorkspaceTarget(root, baseDirectory);
+    const directory = fs.existsSync(base)
+      ? requireWorkspaceTarget(root, path.join(base, "revisions", randomUUID()))
+      : base;
+    fs.mkdirSync(path.dirname(directory), { recursive: true });
+    fs.mkdirSync(directory);
+    const snapshotIdentity = fs.lstatSync(directory, statOptions);
+    const ownsSnapshot = () =>
+      sameFileIdentity(workspaceIdentity, fs.statSync(root, statOptions))
+      && resolveWithin(root, directory) !== null
+      && sameFileIdentity(snapshotIdentity, fs.lstatSync(directory, statOptions));
+
+    function verifySnapshot() {
+      if (!ownsSnapshot()) throw new Error("The project snapshot folder changed during saving.");
+    }
+
+    try {
+      const result = prepare(directory);
+      verifySnapshot();
+      if (history) {
+        const historyFile = path.join(directory, "history.json");
+        writeNewJson(historyFile, history);
+        manifest.historyFile = path.relative(manifest.workspacePath, historyFile);
+        result.history = history;
+      }
+      writeProjectManifest(manifest, version, verifySnapshot);
+      return result;
+    } catch (error) {
+      try {
+        if (ownsSnapshot()) fs.rmSync(directory, { recursive: true, force: true });
+      }
+      catch { /* A failed cleanup leaves an unreferenced snapshot. */ }
+      throw error;
+    }
+  }
+
+  function saveAnalysis(revision, payload) {
+    const { manifest } = revision;
     const analysisId = payload.analysisId || `analysis-${Date.now()}-${randomUUID().slice(0, 6)}`;
+    const existingAnalysis = manifest.analyses.find((record) => record.id === analysisId);
     const analysisName = String(payload.analysisName || "Screen analysis").trim().slice(0, 120) || "Screen analysis";
     const analysesRoot = manifest.directories.analyses || path.join(manifest.workspacePath, "analyses");
     manifest.directories.analyses = analysesRoot;
-    const analysisDirectory = path.join(analysesRoot, `${safeName(analysisName)}-${analysisId.slice(-6)}`);
-    const inputDirectory = path.join(analysisDirectory, "input");
-    const screenDirectory = path.join(analysisDirectory, "screen");
-    const inputPath = copyFile(payload.sourcePath, inputDirectory, path.basename(payload.sourcePath || "screen-data"));
-    if (!inputPath) throw new Error("The analysis input file could not be saved");
-    const artifacts = copyArtifacts(payload.analysis?.artifacts, screenDirectory);
-    const savedAnalysis = { ...payload.analysis, artifacts };
-    const savedInspection = payload.inspection ? { ...payload.inspection, path: inputPath } : null;
-    const resultFile = path.join(screenDirectory, "analysis-result.json");
-    const inspectionFile = path.join(screenDirectory, "inspection.json");
-    const configFile = path.join(screenDirectory, "config.json");
-    writeJsonAtomic(resultFile, savedAnalysis);
-    writeJsonAtomic(inspectionFile, savedInspection);
-    const settings = { ...payload.config, ...savedAnalysis.summary?.parameters };
-    writeJsonAtomic(configFile, settings);
-    const now = new Date().toISOString();
-    writeJsonAtomic(path.join(screenDirectory, "runs", randomUUID() + ".json"), { completedAt: now, analysisId, input: inputPath, settings });
-    manifest.status = "completed";
-    const screen = {
-      resultFile: path.relative(manifest.workspacePath, resultFile),
-      inspectionFile: path.relative(manifest.workspacePath, inspectionFile),
-      configFile: path.relative(manifest.workspacePath, configFile),
-      artifacts: artifacts || {},
-      completedAt: now,
-    };
-    const existingAnalysis = ensureAnalysisRecords(manifest).find((record) => record.id === analysisId);
-    const analysisRecord = {
-      id: analysisId,
-      name: analysisName,
-      directory: path.relative(manifest.workspacePath, analysisDirectory),
-      input: { path: inputPath, fileName: path.basename(inputPath) },
-      screen,
-      geneRows: Number(savedAnalysis.summary?.geneRows || 0),
-      completedAt: now,
-      gseaRuns: existingAnalysis?.gseaRuns || [],
-      currentGseaId: existingAnalysis?.currentGseaId || null,
-    };
-    const records = ensureAnalysisRecords(manifest).filter((record) => record.id !== analysisId);
-    manifest.analyses = [...records, analysisRecord];
-    manifest.currentAnalysisId = analysisId;
-    manifest.analysisCount = manifest.analyses.length;
-    manifest.analysisName = analysisName;
-    manifest.input = { path: inputPath, fileName: path.basename(inputPath) };
-    manifest.screen = screen;
-    manifest.updatedAt = now;
-    manifest.completedAt = now;
-    if (payload.history) {
-      const historyFile = path.join(manifest.workspacePath, "history.json");
-      writeJsonAtomic(historyFile, payload.history);
-      manifest.historyFile = path.relative(manifest.workspacePath, historyFile);
-    }
-    writeJsonAtomic(manifestPathFor(manifest.workspacePath), manifest);
-    return { project: projectSummary(manifest), analysisId, analysis: savedAnalysis, inspection: savedInspection };
+    const analysisDirectory = existingAnalysis && existingAnalysis.id !== "analysis-legacy"
+      ? path.resolve(manifest.workspacePath, existingAnalysis.directory)
+      : path.join(analysesRoot, `${safeName(analysisName)}-${safeName(analysisId.slice(-6), "run")}`);
+    return commitSnapshot(revision, analysisDirectory, historyForSave(manifest, payload), (snapshotDirectory) => {
+      const screenDirectory = path.join(snapshotDirectory, "screen");
+      const inputPath = copySnapshotInput(payload.sourcePath, snapshotDirectory, payload.analysis?.summary?.parameters?.input_sha256);
+      if (!inputPath) throw new Error("The analysis input file could not be saved");
+      const artifacts = copyArtifacts(payload.analysis?.artifacts, screenDirectory);
+      const { pairedCountColumns, inputPreview, ...analysis } = payload.analysis ?? {};
+      const savedAnalysis = { ...analysis, artifacts };
+      const inspection = inputPreview === undefined
+        ? payload.inspection : inputInspection(inputPreview, path.basename(payload.sourcePath));
+      const savedInspection = inspection ? { ...inspection, path: inputPath } : null;
+      const resultFile = path.join(screenDirectory, "analysis-result.json");
+      const inspectionFile = path.join(screenDirectory, "inspection.json");
+      const configFile = path.join(screenDirectory, "config.json");
+      writeNewJson(resultFile, savedAnalysis);
+      // Older readers fall back to the latest Screen's preview if this path is absent.
+      writeNewJson(inspectionFile, savedInspection);
+      const settings = effectiveRunSettings(payload.config, savedAnalysis.summary?.parameters);
+      writeNewJson(configFile, settings);
+      const now = new Date().toISOString();
+      writeNewJson(path.join(screenDirectory, "runs", randomUUID() + ".json"), { completedAt: now, analysisId, input: inputPath, settings });
+      manifest.status = "completed";
+      const screen = {
+        resultFile: revisionReference(manifest.workspacePath, resultFile),
+        checkpointId: savedAnalysis.checkpointId,
+        inspectionFile: path.relative(manifest.workspacePath, inspectionFile),
+        configFile: path.relative(manifest.workspacePath, configFile),
+        artifacts: artifacts || {},
+        completedAt: now,
+      };
+      const screenRevisions = existingAnalysis?.screenRevisions || [];
+      if (existingAnalysis?.screen) {
+        screenRevisions.push({ screen: existingAnalysis.screen, input: existingAnalysis.input });
+      }
+      const analysisRecord = {
+        id: analysisId,
+        name: analysisName,
+        directory: path.relative(manifest.workspacePath, analysisDirectory),
+        input: { path: inputPath, fileName: path.basename(inputPath) },
+        screen,
+        geneRows: Number(savedAnalysis.summary?.geneRows || 0),
+        completedAt: now,
+        gseaRuns: existingAnalysis?.gseaRuns || [],
+        gseaRevisions: existingAnalysis?.gseaRevisions || [],
+        currentGseaId: null,
+        screenRevisions,
+      };
+      const records = manifest.analyses.filter((record) => record.id !== analysisId);
+      manifest.analyses = [...records, analysisRecord];
+      manifest.currentAnalysisId = analysisId;
+      delete manifest.input;
+      manifest.updatedAt = now;
+      manifest.completedAt = now;
+      return {
+        project: projectSummary(manifest), analysisId, screenResultFile: screen.resultFile,
+        screenPath: analysisRecord.input.path, screenConfig: settings,
+        analysis: pairedCountColumns === undefined ? savedAnalysis : { ...savedAnalysis, pairedCountColumns },
+        inspection: savedInspection,
+      };
+    });
   }
 
-  function saveGsea(payload) {
-    const { manifest } = requireManifest(payload.projectId);
-    const analysis = ensureAnalysisRecords(manifest).find((record) => record.id === (payload.analysisId || manifest.currentAnalysisId));
+  function saveGsea(revision, payload) {
+    const { manifest } = revision;
+    const analysis = manifest.analyses.find((record) => record.id === (payload.analysisId || manifest.currentAnalysisId));
     if (!analysis) throw new Error("Save a Screen analysis before saving pathway enrichment");
+    const sourceRevision = findScreenRevision(analysis, revisionReference(manifest.workspacePath, payload.screenResultFile));
+    if (!sourceRevision?.screen?.resultFile) throw new Error("The source screen revision is unavailable");
+    requireSourceCheckpoint(manifest.workspacePath, sourceRevision.screen, payload.gsea?.screenCheckpointId, "Screen");
     const gseaId = payload.gseaId || `gsea-${Date.now()}-${randomUUID().slice(0, 6)}`;
-    const gseaDirectory = path.join(manifest.workspacePath, analysis.directory, "gsea", gseaId);
-    const sourcePath = copyFile(payload.gmtPath, gseaDirectory, path.basename(payload.gmtPath || "gene-sets.gmt"));
-    const artifacts = copyArtifacts(payload.gsea?.artifacts, gseaDirectory);
-    const savedGsea = { ...payload.gsea, artifacts };
-    const resultFile = path.join(gseaDirectory, "gsea-result.json");
-    const configFile = path.join(gseaDirectory, "config.json");
-    writeJsonAtomic(resultFile, savedGsea);
-    const settings = { ...payload.config, ...savedGsea.parameters };
-    writeJsonAtomic(configFile, settings);
-    writeJsonAtomic(path.join(gseaDirectory, "runs", randomUUID() + ".json"), { completedAt: new Date().toISOString(), gseaId, settings });
-    const now = new Date().toISOString();
-    const gseaRecord = {
-      id: gseaId,
-      name: String(payload.gseaName || "Pathway enrichment").trim().slice(0, 120) || "Pathway enrichment",
-      resultFile: path.relative(manifest.workspacePath, resultFile),
-      configFile: path.relative(manifest.workspacePath, configFile),
-      artifacts: artifacts || {},
-      sourcePath,
-      completedAt: now,
-      pathwayRows: Number((savedGsea.positive?.length || 0) + (savedGsea.negative?.length || 0)),
-    };
-    analysis.gseaRuns = [...(analysis.gseaRuns || []).filter((record) => record.id !== gseaId), gseaRecord];
-    analysis.currentGseaId = gseaId;
-    manifest.gsea = gseaRecord;
-    manifest.updatedAt = now;
-    if (payload.history) {
-      const historyFile = path.join(manifest.workspacePath, "history.json");
-      writeJsonAtomic(historyFile, payload.history);
-      manifest.historyFile = path.relative(manifest.workspacePath, historyFile);
-    }
-    writeJsonAtomic(manifestPathFor(manifest.workspacePath), manifest);
-    return { project: projectSummary(manifest), analysisId: analysis.id, gseaId, gsea: savedGsea };
+    const baseDirectory = path.resolve(manifest.workspacePath, analysis.directory, "gsea", safeName(gseaId, "run"));
+    return commitSnapshot(revision, baseDirectory, historyForSave(manifest, payload), (gseaDirectory) => {
+      const sourcePath = copySnapshotInput(payload.gmtPath, gseaDirectory, payload.gsea?.parameters?.gmt_sha256);
+      const artifacts = copyArtifacts(payload.gsea?.artifacts, gseaDirectory);
+      const savedGsea = { ...payload.gsea, artifacts };
+      const resultFile = path.join(gseaDirectory, "gsea-result.json");
+      const configFile = path.join(gseaDirectory, "config.json");
+      writeNewJson(resultFile, savedGsea);
+      const settings = effectiveRunSettings(payload.config, savedGsea.parameters);
+      writeNewJson(configFile, settings);
+      writeNewJson(path.join(gseaDirectory, "runs", randomUUID() + ".json"), { completedAt: new Date().toISOString(), gseaId, settings });
+      const now = new Date().toISOString();
+      const gseaRecord = {
+        id: gseaId,
+        name: String(payload.gseaName || "Pathway enrichment").trim().slice(0, 120) || "Pathway enrichment",
+        resultFile: revisionReference(manifest.workspacePath, resultFile),
+        checkpointId: savedGsea.checkpointId,
+        configFile: path.relative(manifest.workspacePath, configFile),
+        artifacts: artifacts || {},
+        sourcePath,
+        completedAt: now,
+        pathwayRows: Number((savedGsea.positive?.length || 0) + (savedGsea.negative?.length || 0)),
+        screenResultFile: sourceRevision.screen.resultFile,
+      };
+      const runs = analysis.gseaRuns ?? [];
+      const previous = runs.find((record) => record.id === gseaId);
+      if (previous) (analysis.gseaRevisions ??= []).push(previous);
+      analysis.gseaRuns = [...runs.filter((record) => record.id !== gseaId), gseaRecord];
+      if (sourceRevision === analysis) analysis.currentGseaId = gseaId;
+      manifest.updatedAt = now;
+      return {
+        project: projectSummary(manifest), analysisId: analysis.id, gseaId,
+        gseaResultFile: gseaRecord.resultFile, gsea: savedGsea,
+        gseaRun: { gmtPath: sourcePath ?? "", config: settings },
+      };
+    });
   }
 
-  function saveVisualization(payload) {
-    const { manifest } = requireManifest(payload.projectId);
+  function saveVisualization(revision, payload) {
+    const { manifest } = revision;
     const createdAt = new Date().toISOString();
     const plotId = `plot-${Date.now()}-${randomUUID().slice(0, 6)}`;
-    const activeAnalysis = ensureAnalysisRecords(manifest).find((record) => record.id === (payload.analysisId || manifest.currentAnalysisId));
+    const activeAnalysis = manifest.analyses.find((record) => record.id === (payload.analysisId || manifest.currentAnalysisId));
+    const sourceRevision = findScreenRevision(activeAnalysis, revisionReference(manifest.workspacePath, payload.screenResultFile));
+    if (payload.screenResultFile && !sourceRevision) throw new Error("The source screen revision is unavailable");
+    const pathway = findGseaRevision(activeAnalysis, revisionReference(manifest.workspacePath, payload.gseaResultFile));
+    if (payload.gseaResultFile && (!pathway || !followsScreen(pathway, activeAnalysis, sourceRevision))) {
+      throw new Error("The source pathway revision is unavailable");
+    }
+    requireSourceCheckpoint(manifest.workspacePath, sourceRevision?.screen, payload.visualization?.screenCheckpointId, "Screen");
+    requireSourceCheckpoint(manifest.workspacePath, pathway, payload.visualization?.gseaCheckpointId, "GSEA");
     const plotsRoot = activeAnalysis
-      ? path.join(manifest.workspacePath, activeAnalysis.directory, "plots")
+      ? path.resolve(manifest.workspacePath, activeAnalysis.directory, "plots")
       : manifest.directories.plots;
-    const plotDirectory = path.join(plotsRoot, plotId);
-    const assets = copyArtifacts(payload.visualization?.assets, plotDirectory) || {};
-    const savedVisualization = { ...payload.visualization, assets };
-    const visualizationFile = path.join(plotDirectory, "visualization.json");
-    const artifactFile = path.join(plotDirectory, "artifact.json");
-    const savedArtifact = payload.artifact ? { ...payload.artifact, paths: assets } : null;
-    writeJsonAtomic(visualizationFile, savedVisualization);
-    writeJsonAtomic(artifactFile, savedArtifact);
-    const plot = {
-      id: plotId,
-      type: savedVisualization.plotType,
-      title: savedVisualization.title,
-      assets,
-      visualizationFile: path.relative(manifest.workspacePath, visualizationFile),
-      artifactFile: path.relative(manifest.workspacePath, artifactFile),
-      analysisId: activeAnalysis?.id || null,
-      createdAt,
-    };
-    manifest.plots = [...(Array.isArray(manifest.plots) ? manifest.plots : []), plot];
-    manifest.latestPlot = plot;
-    manifest.updatedAt = createdAt;
-    writeJsonAtomic(manifestPathFor(manifest.workspacePath), manifest);
-    return { project: projectSummary(manifest), visualization: savedVisualization, artifact: savedArtifact };
+    return commitSnapshot(revision, path.join(plotsRoot, plotId), null, (plotDirectory) => {
+      const assets = copyArtifacts(payload.visualization?.assets, plotDirectory) || {};
+      const savedVisualization = { ...payload.visualization, assets };
+      const visualizationFile = path.join(plotDirectory, "visualization.json");
+      const artifactFile = path.join(plotDirectory, "artifact.json");
+      const savedArtifact = payload.artifact ? { ...payload.artifact, paths: assets } : null;
+      writeNewJson(visualizationFile, savedVisualization);
+      if (savedArtifact) writeNewJson(artifactFile, savedArtifact);
+      const plot = {
+        id: plotId,
+        type: savedVisualization.plotType,
+        title: savedVisualization.title,
+        assets,
+        visualizationFile: revisionReference(manifest.workspacePath, visualizationFile),
+        artifactFile: savedArtifact ? path.relative(manifest.workspacePath, artifactFile) : undefined,
+        analysisId: activeAnalysis?.id || null,
+        screenResultFile: sourceRevision?.screen?.resultFile || null,
+        gseaResultFile: pathway?.resultFile || null,
+        createdAt,
+      };
+      manifest.plots.push(plot);
+      manifest.updatedAt = createdAt;
+      return { project: projectSummary(manifest), visualization: savedVisualization, artifact: savedArtifact };
+    });
   }
 
-  function deleteProject(projectId) {
-    const { entry } = requireManifest(projectId);
-    writeRegistry(readRegistry().filter((candidate) => candidate.manifestPath !== entry.manifestPath));
-    return true;
+  function projectWriter(save) {
+    return payload => registry.update(payload.projectId, revision => save(revision, payload));
   }
 
   function listWorkspaceRoots() {
-    return listProjects().map((project) => path.resolve(project.workspacePath));
+    return registry.available({ allowUnavailableRegistry: true }).map(manifest => path.resolve(manifest.workspacePath));
   }
 
-  return { createProject, inspectProjectFolder, listProjects, openProject, saveAnalysis, saveGsea, saveVisualization, deleteProject, listWorkspaceRoots };
+  return {
+    createProject, inspectProjectFolder, listProjects, openProject, deleteProject: registry.remove, listWorkspaceRoots,
+    saveAnalysis: projectWriter(saveAnalysis),
+    saveGsea: projectWriter(saveGsea),
+    saveVisualization: projectWriter(saveVisualization),
+  };
 }
 
-module.exports = { createProjectStore, safeName, writeJsonAtomic };
+module.exports = { createProjectStore };

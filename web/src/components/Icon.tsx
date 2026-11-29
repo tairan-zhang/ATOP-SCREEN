@@ -1,36 +1,21 @@
-const artwork: Record<string, string> = {
-  "activity": "ChartNoAxesCombined",
-  "arrowLeft": "ArrowLeft",
-  "arrowRight": "ArrowRight",
-  "arrowUp": "ArrowUp",
-  "bar": "ChartNoAxesCombined",
-  "check": "Check",
-  "chevronDown": "ChevronDown",
-  "chevronRight": "ChevronRight",
-  "close": "X",
-  "database": "Sheet",
-  "download": "Download",
-  "file": "Files",
-  "flask": "Dna",
-  "folder": "Folder",
-  "image": "Image",
-  "info": "Info",
-  "moon": "PanelsTopLeft",
-  "panel": "PanelLeft",
-  "panelRight": "PanelRight",
-  "pdf": "FileText",
-  "play": "ArrowRight",
-  "plus": "Plus",
-  "refresh": "RefreshCw",
-  "settings": "Settings2",
-  "sun": "PanelsTopLeft",
-  "upload": "Upload",
-  "trash": "Archive",
-  "home": "House",
-  "newAnalysis": "SquarePen"
+import {
+  Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChartNoAxesCombined,
+  Check, ChevronDown, ChevronRight, Dna, Download, FileText, Files, Folder,
+  House, Image, Info, Moon, PanelLeft, PanelRight, Plus, RefreshCw, Settings2,
+  Sheet, SquarePen, Sun, Upload, X, type LucideIcon,
+} from "lucide-react";
+
+const icons: Record<string, LucideIcon> = {
+  activity: ChartNoAxesCombined, arrowDown: ArrowDown, arrowLeft: ArrowLeft,
+  arrowRight: ArrowRight, arrowUp: ArrowUp, bar: ChartNoAxesCombined, check: Check,
+  chevronDown: ChevronDown, chevronRight: ChevronRight, close: X, database: Sheet,
+  download: Download, file: Files, flask: Dna, folder: Folder, home: House, image: Image,
+  info: Info, moon: Moon, newAnalysis: SquarePen, panel: PanelLeft, panelRight: PanelRight,
+  pdf: FileText, play: ArrowRight, plus: Plus, refresh: RefreshCw, settings: Settings2,
+  sun: Sun, trash: Archive, upload: Upload,
 };
 
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
-  return <img src={import.meta.env.BASE_URL + "ui-icons/" + (artwork[name] ?? "Info") + ".svg"}
-    alt="" aria-hidden="true" draggable={false} className="library-icon" style={{width:size,height:size}} />;
+  const Glyph = icons[name] ?? Info;
+  return <Glyph aria-hidden="true" size={size} className="library-icon"/>;
 }

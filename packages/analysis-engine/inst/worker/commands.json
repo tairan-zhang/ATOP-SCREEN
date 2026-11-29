@@ -1,0 +1,8 @@
+{
+  "health": {"handler": "health_result", "writesArtifacts": false},
+  "inspect_file": {"handler": "inspect_file", "writesArtifacts": false, "input": {"path": {"kind": "screen", "snapshot": false}}},
+  "process_data": {"handler": "process_data", "writesArtifacts": true, "rollbackWorkspaceOnError": true, "input": {"path": {"kind": "screen", "snapshot": true}}},
+  "gsea": {"handler": "run_gsea", "writesArtifacts": true, "rollbackWorkspaceOnError": true, "input": {"gmtPath": {"kind": "gmt", "snapshot": true}}},
+  "visualize": {"handler": "run_visualization", "writesArtifacts": true, "rollbackWorkspaceOnError": true},
+  "restore_state": {"handler": "restore_project_state", "writesArtifacts": false}
+}

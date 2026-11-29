@@ -1,0 +1,28 @@
+{
+  "files": {
+    "chooseInputFile": "files:choose-input-file",
+    "chooseGmtFile": "files:choose-gmt-file",
+    "chooseDirectory": "files:choose-directory",
+    "readAssetDataUrl": "files:read-asset-data-url",
+    "readAssetBytes": "files:read-asset-bytes",
+    "downloadAsset": "files:download-asset",
+    "downloadArtifacts": "files:download-artifacts"
+  },
+  "analysis": {
+    "start": "analysis:start",
+    "cancel": "analysis:cancel"
+  },
+  "projects": {
+    "list": "projects:list",
+    "inspectFolder": "projects:inspect-folder",
+    "create": "projects:create",
+    "open": "projects:open",
+    "saveAnalysis": "projects:save-analysis",
+    "saveGsea": "projects:save-gsea",
+    "saveVisualization": "projects:save-visualization",
+    "delete": "projects:delete"
+  },
+  "events": {
+    "analysisProgress": "analysis:progress"
+  }
+}

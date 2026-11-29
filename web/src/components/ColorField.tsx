@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import {
+  ColorPicker, ColorPickerArea, ColorPickerContent, ColorPickerHexInput,
+  ColorPickerHue, ColorPickerTrigger,
+} from "../../vendor/beui/components/motion/color-picker";
 
 type ColorFieldProps = {
   hint?: string;
@@ -7,44 +10,20 @@ type ColorFieldProps = {
   value: string;
 };
 
-function normalizeHexColor(value: string) {
-  const compact = value.trim();
-  const short = compact.match(/^#?([0-9a-f]{3})$/i);
-  if (short) return `#${short[1].split("").map((part) => `${part}${part}`).join("").toUpperCase()}`;
-  const full = compact.match(/^#?([0-9a-f]{6})$/i);
-  return full ? `#${full[1].toUpperCase()}` : null;
-}
-
 export function ColorField({ hint, label, onChange, value }: ColorFieldProps) {
-  const [draft, setDraft] = useState(value.toUpperCase());
-  useEffect(() => setDraft(value.toUpperCase()), [value]);
-
-  const commitDraft = () => {
-    const normalized = normalizeHexColor(draft);
-    if (normalized) {
-      onChange(normalized);
-      setDraft(normalized);
-    } else {
-      setDraft(value.toUpperCase());
-    }
-  };
-
   return (
     <div className="field color-field" role="group" aria-label={label}>
       <span className="field-label">{label}</span>
-      <span className="color-control">
-        <input aria-label={`${label} picker`} onChange={(event) => onChange(event.target.value.toUpperCase())} type="color" value={value} />
-        <input
-          aria-label={`${label} value`}
-          className="color-control__value"
-          maxLength={7}
-          onBlur={commitDraft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-          spellCheck={false}
-          value={draft}
-        />
-      </span>
+      <ColorPicker alpha={false} value={value} onValueChange={next => onChange(next.toUpperCase())} aria-label={label}>
+        <ColorPickerTrigger aria-label={`${label} ${value.toUpperCase()}`}>
+          {value.toUpperCase()}
+        </ColorPickerTrigger>
+        <ColorPickerContent align="end">
+          <ColorPickerArea/>
+          <ColorPickerHue/>
+          <ColorPickerHexInput aria-label={`${label} hexadecimal value`}/>
+        </ColorPickerContent>
+      </ColorPicker>
       {hint && <small>{hint}</small>}
     </div>
   );

@@ -1,9 +1,11 @@
-import {Button} from "@atop/ui";
+import { Button } from "../../vendor/beui/components/motion/button/base";
 import { useEffect, useState } from "react";
 import { desktopApi } from "../services/desktop-api";
-import type { Artifact } from "../types/atop";
+import type { Artifact, FigureFormat } from "@atop-screen/ipc-contracts";
+import figureFormats from "../../../packages/analysis-engine/inst/worker/figure-formats.json";
 import { Icon } from "./Icon";
 import { ProcessingIndicator } from "./ProcessingIndicator";
+import { ErrorBanner } from "./WorkspacePrimitives";
 
 type ArtifactPanelProps = {
   artifact: Artifact | null;
@@ -16,51 +18,73 @@ function downloadTimestamp(date = new Date()) {
   return `${date.getFullYear()}_${part(date.getMonth() + 1)}_${part(date.getDate())}_${part(date.getHours())}_${part(date.getMinutes())}_${part(date.getSeconds())}`;
 }
 
-export function ArtifactPanel({ artifact, projectName, projectPath }: ArtifactPanelProps) {
-  const [activeUrl, setActiveUrl] = useState("");
-  const [loading, setLoading] = useState(false);
+type Preview =
+  | { kind: "loading" | "unavailable" }
+  | { kind: "ready"; url: string }
+  | { kind: "failed"; message: string };
+
+const exportFormats = Object.keys(figureFormats) as FigureFormat[];
+const previewFormats = exportFormats.filter(format => figureFormats[format].mimeType.startsWith("image/"));
+
+export function ArtifactPanel(props: ArtifactPanelProps) {
+  const { artifact, projectPath } = props;
+  const key = JSON.stringify([projectPath, artifact?.id, ...exportFormats.map(format => artifact?.paths[format])]);
+  return <FigurePanel key={key} {...props}/>;
+}
+
+function FigurePanel({ artifact, projectName, projectPath }: ArtifactPanelProps) {
+  const [candidates] = useState(() => previewFormats.map(format => artifact?.paths[format])
+    .filter((file): file is string => Boolean(file)));
+  const [preview, setPreview] = useState<Preview>(() => ({ kind: candidates.length ? "loading" : "unavailable" }));
   const [downloading, setDownloading] = useState(false);
-  const [error, setError] = useState("");
+  const [downloadError, setDownloadError] = useState("");
 
   useEffect(() => {
-    const pngPath = artifact?.paths.png;
-    if (!pngPath) {
-      setActiveUrl("");
-      setLoading(false);
-      setError("");
-      return;
-    }
+    if (!candidates.length) return;
     let cancelled = false;
     let objectUrl = "";
-    setLoading(true);
-    setError("");
-    setActiveUrl("");
-    void desktopApi.readAssetBytes(pngPath).then(({ bytes, mimeType }) => {
-      const previewBytes = new Uint8Array(bytes);
-      if (cancelled) return;
-      objectUrl = URL.createObjectURL(new Blob([previewBytes.buffer], { type: mimeType }));
-      if (!cancelled) {
-        setActiveUrl(objectUrl);
+
+    function releaseUrl() {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = "";
+    }
+
+    async function loadPreview() {
+      let error = "";
+      for (const file of candidates) {
+        try {
+          const { bytes, mimeType } = await desktopApi.readAssetBytes(file);
+          if (cancelled) return;
+          const previewBytes = new Uint8Array(bytes);
+          objectUrl = URL.createObjectURL(new Blob([previewBytes.buffer], { type: mimeType }));
+          const image = new Image();
+          image.src = objectUrl;
+          await image.decode();
+          if (!cancelled) setPreview({ kind: "ready", url: objectUrl });
+          return;
+        } catch (reason) {
+          releaseUrl();
+          if (cancelled) return;
+          error = reason instanceof Error ? reason.message : String(reason);
+        }
       }
-    }).catch((requestError: unknown) => {
-      if (!cancelled) setError(requestError instanceof Error ? requestError.message : String(requestError));
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
+      if (!cancelled) setPreview({ kind: "failed", message: error || "Figure preview unavailable." });
+    }
+    void loadPreview();
     return () => {
       cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      releaseUrl();
     };
-  }, [artifact]);
+  }, [candidates]);
 
   async function downloadArtifactSet() {
     if (!artifact || downloading) return;
     setDownloading(true);
-    setError("");
+    setDownloadError("");
     try {
       await desktopApi.downloadArtifacts(artifact.paths, `${projectName}_${artifact.downloadLabel || artifact.title}_${downloadTimestamp()}`, projectPath);
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : String(requestError));
+    } catch (reason) {
+      setDownloadError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setDownloading(false);
     }
@@ -69,17 +93,18 @@ export function ArtifactPanel({ artifact, projectName, projectPath }: ArtifactPa
   return <section className="figure-output" aria-label="Figure preview">
     <header className="canvas-heading artifact-action-bar">
       <Icon name="image"/><h2>Figure preview</h2>
-      {artifact && <Button variant="secondary" aria-label="Download PNG, SVG, and PDF"
-        title="Download PNG, SVG and PDF" disabled={downloading} onClick={() => void downloadArtifactSet()} type="button">
+      {exportFormats.some(format => artifact?.paths[format]) && <Button variant="secondary" aria-label="Download figure"
+        title="Download figure" disabled={downloading} onClick={() => void downloadArtifactSet()} type="button">
         <Icon name="download" size={14}/>{downloading ? "Saving…" : "Download"}
       </Button>}
     </header>
+    {downloadError && <ErrorBanner message={downloadError}/>}
     <div className="artifact-body">
       {!artifact ? <div className="artifact-empty"><Icon name="image" size={28}/><span>Render a figure to preview it.</span></div> :
-        loading ? <ProcessingIndicator label="Loading preview…"/> :
-        error ? <div role="alert" className="artifact-error">{error}</div> :
-        activeUrl ? <div className="image-preview"><img alt={artifact.title} src={activeUrl}/></div> :
-        <div className="artifact-empty">PNG preview unavailable</div>}
+        preview.kind === "loading" ? <ProcessingIndicator label="Loading preview…"/> :
+        preview.kind === "failed" ? <ErrorBanner message={preview.message}/> :
+        preview.kind === "ready" ? <div className="image-preview"><img alt={artifact.title} src={preview.url}/></div> :
+        <div className="artifact-empty">Figure preview unavailable</div>}
     </div>
   </section>;
 }

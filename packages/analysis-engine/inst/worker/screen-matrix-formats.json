@@ -1,0 +1,6 @@
+{
+  "csv": "csv",
+  "tsv": "tsv",
+  "txt": "tsv",
+  "xlsx": "xlsx"
+}

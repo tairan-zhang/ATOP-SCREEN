@@ -1,4 +1,4 @@
-import { Select, SelectTrigger, SelectContent, SelectItem } from "@atop/ui/motion/select";
+import { Select, SelectTrigger, SelectContent, SelectItem } from "../../vendor/beui/components/motion/select";
 
 export type SelectFieldProps = {
   label: string;

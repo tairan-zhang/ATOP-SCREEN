@@ -1,22 +1,41 @@
 # Adaptive Top-N gene scoring is kept independent from input and permutation IO.
 
-atop_score_genes <- function(ranked_guides, guide_counts, gene_col, min_sgrna_threshold) {
-    counted <- dplyr::ungroup(dplyr::mutate(dplyr::group_by(ranked_guides, .data[[gene_col]]), n_sgrnas = dplyr::n()))
-    score_direction <- function(data, descending, score_name) {
-        dplyr::summarise(
-            dplyr::filter(
-                dplyr::mutate(
-                    dplyr::arrange(dplyr::group_by(dplyr::filter(data, .data$n_sgrnas >= min_sgrna_threshold), .data[[gene_col]]), if (descending) dplyr::desc(.data$diff_score) else .data$diff_score),
-                    k = ceiling(2 * .data$n_sgrnas / 3)
-                ),
-                dplyr::row_number() <= .data$k
-            ),
-            !!score_name := mean(.data$diff_score, na.rm = TRUE), n_sgrnas_used = dplyr::first(.data$k), .groups = "drop"
+atop_top_n <- local({
+    numerator <- 2
+    denominator <- 3
+
+    score <- function(effects) {
+        retained <- ceiling(numerator * length(effects) / denominator)
+        ordered <- sort(effects, na.last = NA)
+        c(
+            positive = mean(rev(utils::tail(ordered, retained)), na.rm = TRUE),
+            negative = mean(utils::head(ordered, retained), na.rm = TRUE),
+            retained = retained
         )
     }
-    positive <- score_direction(counted, TRUE, "GenePositiveScore")
-    negative <- score_direction(counted, FALSE, "GeneNegativeScore")
-    summary <- dplyr::full_join(dplyr::rename(positive, n_sgrnas_used_pos = n_sgrnas_used), dplyr::rename(negative, n_sgrnas_used_neg = n_sgrnas_used), by = gene_col)
+
+    list(
+        score = score,
+        fraction = numerator / denominator,
+        rule = sprintf("ceiling(%d * retained_guides / %d)", numerator, denominator),
+        ratio = list(numerator = numerator, denominator = denominator)
+    )
+}, envir = new.env(parent = baseenv()))
+
+atop_score_genes <- function(ranked_guides, guide_counts, gene_col, min_sgrna_threshold) {
+    grouped <- dplyr::group_by(ranked_guides, .data[[gene_col]])
+    guide_rows <- dplyr::group_rows(grouped)
+    eligible <- lengths(guide_rows) >= min_sgrna_threshold
+    summary <- dplyr::group_keys(grouped)[eligible, , drop = FALSE]
+    scores <- vapply(
+        guide_rows[eligible],
+        function(rows) atop_top_n$score(ranked_guides$diff_score[rows]),
+        c(positive = 0, negative = 0, retained = 0)
+    )
+    summary$GenePositiveScore <- scores["positive", ]
+    summary$n_sgrnas_used_pos <- scores["retained", ]
+    summary$GeneNegativeScore <- scores["negative", ]
+    summary$n_sgrnas_used_neg <- scores["retained", ]
     summary <- dplyr::left_join(summary, guide_counts, by = gene_col)
     dplyr::mutate(
         dplyr::arrange(summary, .data$GeneNegativeScore),

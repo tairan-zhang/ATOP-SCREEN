@@ -1,4 +1,4 @@
-import {Button} from "@atop/ui";
+import { Button } from "../../vendor/beui/components/motion/button/base";
 import { Icon } from "./Icon";
 import { Tip } from "./Tooltip";
 

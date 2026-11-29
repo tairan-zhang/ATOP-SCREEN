@@ -1,16 +1,38 @@
 """Relocate the bundled R framework and seal the Apple Silicon application."""
+import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
+
+from mageck_runtime import verify_mageck_runtime
 
 
 def run(*args):
     subprocess.run(args, check=True)
 
 
+def apply_macos_target(app, atop, minimum_version):
+    engine = atop / "analysis/lib/atop_permutation_engine.so"
+    build = subprocess.check_output(["vtool", "-arch", "arm64", "-show-build", engine], text=True)
+    targets = [line.split()[1] for line in build.splitlines() if line.strip().startswith("minos ")]
+    if targets != [minimum_version]:
+        raise SystemExit(
+            f"C++ engine deployment target is {', '.join(targets) or 'unknown'}; "
+            f"expected macOS {minimum_version}. Rebuild it with scripts/build-macos-cpp-engine.R."
+        )
+    info = app / "Contents/Info.plist"
+    metadata = plistlib.loads(info.read_bytes())
+    metadata["LSMinimumSystemVersion"] = minimum_version
+    info.write_bytes(plistlib.dumps(metadata, sort_keys=False))
+    print(f"Verified the C++ engine and app deployment target for macOS {minimum_version}.", flush=True)
+
+
 def relocate_r(atop):
-    home = (atop / "runtime/R.framework/Resources").resolve(strict=True)
+    framework = (atop / "runtime/R.framework").resolve(strict=True)
+    home = (framework / "Resources").resolve(strict=True)
+    vendor_framework = Path("/Library/Frameworks/R.framework")
     lib = home / "lib"
     for link in (home / "fontconfig/fonts/conf.d").iterdir():
         if link.is_symlink() and link.readlink().is_absolute():
@@ -22,7 +44,7 @@ def relocate_r(atop):
     # Rscript starts a second R process for SVG export and parallel workers.
     launcher = home / "bin/R"
     text = launcher.read_text()
-    prefix = "/Library/Frameworks/R.framework/Resources"
+    prefix = str(vendor_framework / "Resources")
     if f'R_HOME_DIR="{prefix}"' in text:
         text = text.replace(f'R_HOME_DIR="{prefix}"',
                             'R_HOME_DIR=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd)')
@@ -38,7 +60,7 @@ def relocate_r(atop):
     candidates = [atop / "analysis/lib/atop_permutation_engine.so", home / "bin/exec/R"]
     candidates.extend(home.rglob("*.so"))
     candidates.extend(home.rglob("*.dylib"))
-    prefix = "/Library/Frameworks/R.framework/Versions/4.6/Resources/lib/"
+    prefix = str(vendor_framework / home.relative_to(framework) / "lib") + "/"
     for file in candidates:
         if file.is_symlink():
             continue
@@ -60,6 +82,13 @@ def relocate_r(atop):
             run("codesign", "--force", "--sign", "-", file)
 
 
+def verify_runtime(atop, manifest):
+    check = Path(__file__).with_name("verify-macos-runtime.R").resolve()
+    run("/bin/sh", atop / "run-macos-r.sh", atop, "bundled", check, atop)
+    mageck = manifest["mageck"]
+    verify_mageck_runtime(atop / "mageck", atop / mageck["condaLock"], mageck)
+
+
 def seal(app):
     frameworks = app / "Contents/Frameworks"
     # Sign nested code before sealing its enclosing bundle.
@@ -77,5 +106,9 @@ def seal(app):
 
 if __name__ == "__main__":
     app = Path(sys.argv[1]).resolve(strict=True)
-    relocate_r(app / "Contents/Resources/atop")
+    atop = app / "Contents/Resources/atop"
+    manifest = json.loads((atop / "runtime-manifest.json").read_text())
+    apply_macos_target(app, atop, manifest["minimumMacOSVersion"])
+    relocate_r(atop)
+    verify_runtime(atop, manifest)
     seal(app)

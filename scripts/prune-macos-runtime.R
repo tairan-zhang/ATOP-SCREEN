@@ -35,23 +35,10 @@ if (basename(library_root) != "library" || !file.exists(file.path(library_root, 
 
 installed <- as.data.frame(utils::installed.packages(lib.loc = library_root), stringsAsFactors = FALSE)
 installed_packages <- unique(installed$Package)
-direct_packages <- unique(as.character(manifest$directPackages))
-missing_direct <- setdiff(direct_packages, installed_packages)
-if (length(missing_direct) > 0L) {
-    stop("Required runtime packages are missing: ", paste(missing_direct, collapse = ", "))
-}
-
-dependency_map <- tools::package_dependencies(
-    packages = direct_packages,
-    db = installed,
-    which = c("Depends", "Imports", "LinkingTo"),
-    recursive = TRUE
-)
+source(file.path(dirname(script_path), "runtime-package-set.R"), local = TRUE)
+required <- runtime_required_packages(file.path(project_root, "packages", "analysis-engine", "DESCRIPTION"), installed)
 recommended_packages <- rownames(installed)[installed$Priority %in% c("base", "recommended")]
-retained_packages <- sort(unique(intersect(
-    c(direct_packages, unlist(dependency_map, use.names = FALSE), recommended_packages),
-    installed_packages
-)))
+retained_packages <- sort(union(required, recommended_packages))
 removed_packages <- sort(setdiff(installed_packages, retained_packages))
 
 directory_size <- function(path) {

@@ -2,8 +2,8 @@
 
 ## Install the app
 
-1. In **Apple menu → About This Mac**, check the **Chip** field. The installer is for Apple silicon (M-series).
-2. [Download the macOS disk image](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.3/ATOP-SCREEN-0.1.3-macos-arm64.dmg).
+1. In **Apple menu → About This Mac**, check the chip and macOS version. The installer requires Apple silicon (M-series) and macOS 14 or later.
+2. [Download the macOS disk image](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.4/ATOP-SCREEN-0.1.4-macos-arm64.dmg).
 3. Double-click the DMG and drag **ATOP SCREEN** onto **Applications** in the same window.
 4. Eject the disk image. In Finder, open **Applications → ATOP SCREEN**.
 
@@ -15,8 +15,8 @@ This build uses an ad hoc signature and has not been notarized by Apple. If macO
 
 ## Run the example
 
-1. [Save the example count table](https://raw.githubusercontent.com/tairan-zhang/ATOP-SCREEN/v0.1.3/packaging/container/example-counts.tsv) as `example-counts.tsv`.
-2. Create a project. Choose **Analyze counts** and select the saved table. Map the sgRNA ID to `guide` and the target gene to `gene`.
+1. [Save the example count table](https://raw.githubusercontent.com/tairan-zhang/ATOP-SCREEN/v0.1.4/packaging/container/example-counts.tsv) as `example-counts.tsv`.
+2. Choose a project folder and select **Create Project**. In **Screen analysis → Analysis setup**, click **Choose data file** and select the saved table. Map the sgRNA identifier to `guide` and the gene identifier to `gene`.
 3. Choose **Shared baseline** under **LFC comparison**. Select `E1`, `E2`, `E3` under **Endpoint / treatment counts** and `T0` under **Baseline / control counts**.
 4. Select **Run MAGeCK RRA** if you want its results alongside ATOP, then choose **Start analysis**.
 5. Open **Screen analysis → Results** to see the guide and gene tables. Under **Visualization**, select a gene plot and render the figure. You can save it as SVG, PNG or PDF.

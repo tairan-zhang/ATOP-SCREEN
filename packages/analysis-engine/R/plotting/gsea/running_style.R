@@ -14,8 +14,8 @@ simplify_gsea_running_curve_data_atop <- function(data) {
 }
 
 style_gsea_running_plot_atop <- function(plot_object,
-                                         direction = c("positive", "negative"),
                                          pathway_rows = NULL,
+                                         pathway_labels = NULL,
                                          subplot_type = 3,
                                          pathway_count = 1,
                                          legend_position = c(0.85, 0.8),
@@ -28,27 +28,13 @@ style_gsea_running_plot_atop <- function(plot_object,
                                          rank_positive_label = "Top-ranked genes (positively correlated)",
                                          rank_negative_label = "Bottom-ranked genes (negatively correlated)",
                                          font_family = "Helvetica", plot_title = NULL) {
-    direction <- match.arg(direction)
     pvalue_type <- match.arg(pvalue_type)
     subplot_type <- max(1L, min(3L, as.integer(subplot_type)))
     pathway_count <- max(1L, as.integer(pathway_count))
     annotation_size <- atop_font_size_mm(base_font_size)
 
-    curve_colour <- if (direction == "positive") "#C02635" else "#00609D"
-    panel_title <- if (!is.null(pathway_rows) && nrow(pathway_rows) > 0L) {
-        pathway_values <- if ("OriginalDescription" %in% names(pathway_rows)) {
-            as.character(pathway_rows$OriginalDescription)
-        } else if ("Description" %in% names(pathway_rows)) {
-            as.character(pathway_rows$Description)
-        } else {
-            as.character(pathway_rows$ID)
-        }
-        missing_values <- is.na(pathway_values) | !nzchar(pathway_values)
-        pathway_values[missing_values] <- as.character(pathway_rows$ID)[missing_values]
-        stringr::str_wrap(
-            paste(format_gsea_pathway_name_atop(pathway_values, width = NULL), collapse = "  /  "),
-            width = 72
-        )
+    panel_title <- if (length(pathway_labels) > 0L) {
+        stringr::str_wrap(paste(pathway_labels, collapse = "  /  "), width = 72)
     } else {
         "Selected pathway enrichment"
     }
@@ -86,10 +72,6 @@ style_gsea_running_plot_atop <- function(plot_object,
             top$layers[[layer_index]]$aes_params$linewidth <- atop_axis_linewidth
         }
         if (inherits(top$layers[[layer_index]]$geom, "GeomLine")) {
-            if (pathway_count == 1L) {
-                top$layers[[layer_index]]$mapping$colour <- NULL
-                top$layers[[layer_index]]$aes_params$colour <- curve_colour
-            }
             top$layers[[layer_index]]$aes_params$linewidth <- 0.62
         }
         if (inherits(top$layers[[layer_index]]$geom, "GeomTextRepel") || inherits(top$layers[[layer_index]]$geom, "GeomText")) {

@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,type PointerEvent as ReactPointerEvent} from 'react';
 import {flushSync} from 'react-dom';
-import {Button} from '@atop/ui';
+import { Button } from "../vendor/beui/components/motion/button/base";
 
 /** Resize the actual panel each frame; persist preferences only at gesture end. */
 export function WorkspaceResizeHandle({label,controls,className='',target,variable,edge,limits,onCommit,onReset}:{

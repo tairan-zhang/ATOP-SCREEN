@@ -1,0 +1,116 @@
+{
+  "screen": {
+    "gRNA_col": "gRNA",
+    "gene_col": "Gene",
+    "sequence_col": null,
+    "condition1_replicate_cols": [],
+    "condition2_replicate_cols": [],
+    "comparison_mode": "auto",
+    "permutation_seed": 42,
+    "ncs_delta0": 0.1,
+    "ncs_delta1": 0.3,
+    "ncs_delta2": 0.2,
+    "ncs_threshold": 0,
+    "N_perm": 100000,
+    "pseudo_count_lfc": 1,
+    "min_sgrna_threshold": 3,
+    "user_engine_choice": "cpp",
+    "skip_normalization": false,
+    "diff_score_col1": null,
+    "diff_score_col2": null
+  },
+  "gsea": {
+    "clp_n_permutations": 1000,
+    "clp_pvalue_cutoff": 1,
+    "clp_min_gene_set_size": 15,
+    "max_gene_set_size": 500,
+    "clp_seed_logical": true,
+    "clp_by": "multilevel",
+    "permutation_seed": 123
+  },
+  "visualization": {
+    "parameters": {
+      "plotType": "gene_volcano",
+      "direction": "positive",
+      "topN": 10,
+      "pValueCutoff": 0.05,
+      "scoreCutoff": 0.2,
+      "targetGene": null,
+      "pathwayIds": [],
+      "pathwayColors": [],
+      "labelGenes": [],
+      "knownGenes": [],
+      "highlightedGenes": [],
+      "title": null,
+      "fontSizePt": 8,
+      "pngDpi": 300,
+      "pathwayWrapWidth": 36,
+      "gseaTermWidth": 20,
+      "legendX": 0.85,
+      "legendY": 0.8,
+      "subplotType": 3,
+      "showNes": true,
+      "showPvalue": true,
+      "pvalueType": "p.adjust",
+      "showRankExplanation": true,
+      "rankPositiveLabel": "Top-ranked genes (positively correlated)",
+      "rankNegativeLabel": "Bottom-ranked genes (negatively correlated)",
+      "condition1Column": null,
+      "condition2Column": null
+    },
+    "numericBounds": {
+      "topN": { "min": 1, "integer": true },
+      "pValueCutoff": { "min": 0, "max": 1 },
+      "scoreCutoff": { "min": 0 },
+      "widthCm": { "min": 3 },
+      "heightCm": { "min": 3 },
+      "fontSizePt": { "min": 4, "max": 36 },
+      "pngDpi": { "min": 72, "max": 1200, "integer": true },
+      "legendX": { "min": 0, "max": 1 },
+      "legendY": { "min": 0, "max": 1 }
+    },
+    "plotSections": {
+      "gene": {
+        "gene_volcano": { "widthCm": 6.5, "heightCm": 6.5 },
+        "gene_ranking": { "widthCm": 11, "heightCm": 8.5 }
+      },
+      "sgrna": {
+        "sgrna_paired": { "widthCm": 6.5, "heightCm": 6.5 }
+      },
+      "pathway": {
+        "gsea_lollipop": { "widthCm": 13, "heightCm": 11.5 },
+        "gsea_running": { "widthCm": 10.5, "heightCm": 7 }
+      }
+    },
+    "palette": {
+      "enrichment": "#C02635",
+      "depletion": "#00609D",
+      "neutral": "#CECECE",
+      "connection": "#7F7F7F",
+      "lightEnrichment": "#EFC8CC",
+      "lightDepletion": "#BFD7E6",
+      "enrichment25White": "#D05C68",
+      "depletion25White": "#4088B6",
+      "enrichment50White": "#E0949A",
+      "depletion50White": "#80B0CE"
+    },
+    "colors": {
+      "colUp": "enrichment",
+      "colDown": "depletion",
+      "colNs": "neutral",
+      "positiveColor": "lightEnrichment",
+      "negativeColor": "lightDepletion",
+      "condition1Color": "depletion",
+      "condition2Color": "enrichment",
+      "connectingLineColor": "connection"
+    },
+    "rankingColors": {
+      "positive": { "gradientLow": "lightEnrichment", "gradientHigh": "enrichment" },
+      "negative": { "gradientLow": "lightDepletion", "gradientHigh": "depletion" }
+    },
+    "curvePalette": [
+      "enrichment", "depletion", "enrichment25White", "depletion25White",
+      "enrichment50White", "depletion50White", "lightEnrichment", "lightDepletion"
+    ]
+  }
+}

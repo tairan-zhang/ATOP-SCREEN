@@ -1,56 +1,45 @@
+const fs = require("node:fs");
 const path = require("node:path");
-const { analysisRoot, runtimeRoot } = require("./paths.cjs");
+const { analysisRoot, projectRoot, runtimeRoot, workerFile } = require("./paths.cjs");
 
-function createWorkerLaunch({ app, workerFile }) {
-  if (!app.isPackaged) {
-    return {
-      command: process.env.ATOP_RSCRIPT || "Rscript",
-      args: ["--vanilla", workerFile],
-    };
-  }
+function createWorkerLaunch(app) {
+  const file = workerFile(app);
+  if (!fs.existsSync(file)) throw new Error(`Analysis worker not found: ${file}`);
   const root = runtimeRoot(app);
+  const cwd = analysisRoot(app);
+  const env = { ...process.env, ATOP_ANALYSIS_ROOT: cwd };
   if (process.platform === "darwin") {
-    const rHome = path.join(root, "runtime", "R.framework", "Resources");
+    const launcherPath = app.isPackaged ? root : path.join(projectRoot(), "scripts");
+    const runner = app.isPackaged ? ["bundled"] : ["rscript", process.env.ATOP_RSCRIPT || "Rscript"];
+    delete env.ATOP_EXTRA_R_LIBS;
+    delete env.ATOP_CPP_ENGINE_LIBRARY;
+    env.ATOP_R_DYLD_LIBRARY_PATH = process.env.DYLD_LIBRARY_PATH || "";
     return {
-      command: path.join(rHome, "bin", "exec", "R"),
-      args: ["--no-echo", "--no-restore", "--vanilla", `--file=${workerFile}`],
+      command: "/bin/sh",
+      args: [path.join(launcherPath, "run-macos-r.sh"), root, ...runner, file],
+      options: { cwd, env },
     };
   }
-  return {
-    command: path.join(root, "runtime", "R", "bin", "Rscript.exe"),
-    args: ["--vanilla", workerFile],
-  };
-}
-
-function createWorkerEnvironment(app) {
-  const root = runtimeRoot(app);
-  const rHome = process.platform === "darwin"
-    ? path.join(root, "runtime", "R.framework", "Resources")
-    : path.join(root, "runtime", "R");
-  const runtimeLibrary = path.join(rHome, "library");
-  const cppLibrary = app.isPackaged
-    ? path.join(analysisRoot(app), "lib", process.platform === "win32" ? "atop_permutation_engine.dll" : "atop_permutation_engine.so")
-    : path.join(root, "analysis", "lib", process.platform === "win32" ? "atop_permutation_engine.dll" : "atop_permutation_engine.so");
-  const localeEnvironment = process.platform === "darwin"
-    ? { LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", LC_CTYPE: "en_US.UTF-8" }
-    : {};
-  return {
-    ...process.env,
-    ...localeEnvironment,
-    ATOP_ANALYSIS_ROOT: analysisRoot(app),
+  const rHome = path.join(root, "runtime", "R");
+  const library = path.join(rHome, "library");
+  const cppRoot = app.isPackaged ? cwd : path.join(root, "analysis");
+  const cppName = process.platform === "win32" ? "atop_permutation_engine.dll" : "atop_permutation_engine.so";
+  Object.assign(env, {
     ATOP_RUNTIME_ROOT: root,
-    ATOP_CPP_ENGINE_LIBRARY: cppLibrary,
+    ATOP_CPP_ENGINE_LIBRARY: path.join(cppRoot, "lib", cppName),
     R_HOME: rHome,
-    R_LIBS: runtimeLibrary,
-    R_LIBS_USER: runtimeLibrary,
+    R_LIBS: library,
+    R_LIBS_USER: library,
     R_SHARE_DIR: path.join(rHome, "share"),
     R_INCLUDE_DIR: path.join(rHome, "include"),
     R_DOC_DIR: path.join(rHome, "doc"),
     PATH: [path.join(rHome, "bin"), process.env.PATH || ""].filter(Boolean).join(path.delimiter),
-    DYLD_LIBRARY_PATH: process.platform === "darwin"
-      ? [path.join(rHome, "lib"), process.env.DYLD_LIBRARY_PATH || ""].filter(Boolean).join(path.delimiter)
-      : process.env.DYLD_LIBRARY_PATH,
+  });
+  return {
+    command: app.isPackaged ? path.join(rHome, "bin", "Rscript.exe") : process.env.ATOP_RSCRIPT || "Rscript",
+    args: ["--vanilla", file],
+    options: { cwd, env },
   };
 }
 
-module.exports = { createWorkerEnvironment, createWorkerLaunch };
+module.exports = { createWorkerLaunch };

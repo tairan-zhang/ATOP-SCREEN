@@ -1,61 +1,93 @@
-import { useCallback, useEffect, useState } from "react";
-import { AnimatedSidebarProvider, AnimatedSidebarInset } from "@atop/ui/motion/animated-sidebar";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatedSidebarProvider, AnimatedSidebarInset } from "../../vendor/beui/components/motion/animated-sidebar";
 import { ParameterPane } from "../components/ParameterPane";
 import { DataTable } from "../components/DataTable";
 import { Icon } from "../components/Icon";
-import type { FileInspection, GseaResult, HealthResult, ProcessResult, VisualizationResult } from "@atop-screen/ipc-contracts";
+import type { AnalysisProgress, Artifact, FileInspection, GseaResult, GseaRunSettings, HistoryEntry, OpenProjectResult, ProcessResult, Project, ProjectSelection, SavedHistoryEntry, View, VisualizationResult } from "@atop-screen/ipc-contracts";
 import { desktopApi } from "../services/desktop-api";
+import { checkpointForAnalysisRequest, createAnalysisOperation, type RunAnalysisOperation, type ScopedAnalysisRequest } from "../domain/analysis-operation";
+import { plotSectionForType, type PlotSection } from "../domain/analysis-settings";
 import { defaultProject, readStorage, storageKeys, writeStorage } from "../domain/storage";
-import type { Artifact, HistoryEntry, PlotSection, Project, SavedProjectWorkspace, Theme, View } from "../types/atop";
+import { createRevisionGuard } from "../domain/revision-guard";
+import type { Theme } from "../types/atop";
 import { ArtifactPanel } from "../components/ArtifactPanel";
 import { ProjectDialog, type ProjectDraft } from "../components/ProjectDialog";
 import { ProjectLibrary } from "../components/ProjectLibrary";
 import { Sidebar } from "../components/Sidebar";
 import { WorkspaceTitlebar } from "../components/WorkspaceTitlebar";
 import { AnalysisView, type AnalysisRunMetadata } from "../features/analysis/AnalysisView";
-import { GseaResultsView, GseaView, type GseaRunMetadata } from "../features/gsea/GseaView";
+import { applyInspectedMatrix, createScreenDraft, type ScreenDraft } from "../features/analysis/screenForm";
+import { GseaResultsView, GseaView } from "../features/gsea/GseaView";
+import { createGseaDraft, selectGseaInput, type GseaDraft } from "../features/gsea/gseaForm";
 import { HomeView } from "../features/home/HomeView";
 import { ResultPicker, ResultsView } from "../features/results/ResultsView";
+import { defaultNcsView, type NcsView } from "../features/results/ncs/spec";
 import { SettingsView } from "../features/settings/SettingsView";
+import { createRuntimeHealthCheck, type RuntimeHealth } from "../features/settings/runtime-health";
 import { VisualizationView } from "../features/visualization/VisualizationView";
+import { createPlotDraft, type PlotDraft } from "../features/visualization/plotForm";
+import { createProjectCatalog, createProjectModalActions, createProjectResultSaver, createWorkspaceSelection, emptyProjectWorkspace, figureSection, requireSavedResultSource, resolveSelectedWorkspace, restoreWorkspace, withComputedScreen, withWorkspaceFigure, workspaceFigure, type ActiveProjectWorkspace, type ProjectModal, type WorkspaceCheckpoints } from "./project-workspace";
+import { completeAnalysisPage, navigatePage, type WorkbenchPage } from "./workbench-page";
 
 const pageTitles: Record<View, string> = {
   home: "Workspace", analysis: "Screen analysis", gsea: "Pathway enrichment", gseaResults: "Pathway results",
   visualize: "Visualization studio", results: "Screen results", settings: "Runtime settings",
 };
 const plotTitles: Record<PlotSection, string> = {gene: "Gene plots", sgrna: "sgRNA plots", pathway: "Pathway plots"};
-const analysisRequiredViews = new Set<View>(["gsea", "gseaResults", "visualize", "results"]);
+const analysisRequiredViews = new Set<View>(["gsea", "visualize", "results"]);
 
 function newHistoryEntry(label: string, detail: string, view: View): HistoryEntry {
   return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, label, detail, view, createdAt: new Date().toISOString() };
 }
 
 export function AtopWorkbench() {
-  const [view, setView] = useState<View>("analysis");
+  const [page, setPage] = useState<WorkbenchPage>({ view: "analysis", plotSection: "gene", artifactOpen: false });
+  const { view, plotSection, artifactOpen } = page;
   const [theme, setTheme] = useState<Theme>(() => readStorage<Theme>(storageKeys.theme, "light"));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useState(196);
-  const [artifactOpen, setArtifactOpen] = useState(false);
-  const [artifact, setArtifact] = useState<Artifact | null>(null);
-  const [gseaRun, setGseaRun] = useState<GseaRunMetadata | null>(null);
-  const [project, setProject] = useState<Project>(defaultProject);
+  const [workspace, setWorkspace] = useState(() => emptyProjectWorkspace(defaultProject));
+  const { project, checkpoints, history, screenPath, screenConfig, activeAnalysisId, activeGseaId,
+    inspection, analysis, gsea, gseaRun, figures } = workspace;
+  const sectionFigure = workspaceFigure(figures, plotSection);
+  const [screenDraft, setScreenDraft] = useState<ScreenDraft | null>(null);
+  const [screenFileState, setScreenFileState] = useState<{ reading: boolean; error: string }>({ reading: false, error: "" });
+  const [screenSelection] = useState(createRevisionGuard);
+  const draft = screenDraft ?? createScreenDraft(screenPath, inspection, {
+    config: screenConfig, parameters: analysis?.summary.parameters,
+  });
+  const [gseaDraft, setGseaDraft] = useState<GseaDraft | null>(null);
+  const pathwayDraft = gseaDraft ?? createGseaDraft(gseaRun, gsea?.parameters?.gmt_sha256);
+  const [gseaSelection] = useState(createRevisionGuard);
+  const isCurrentGseaDraft = gseaSelection.capture();
+
   const [projects, setProjects] = useState<Project[]>([]);
-  const [projectBusyId, setProjectBusyId] = useState("");
-  const [projectLibraryOpen, setProjectLibraryOpen] = useState(false);
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [screenPath, setScreenPath] = useState("");
-  const [activeAnalysisId, setActiveAnalysisId] = useState<string | null>(null);
-  const [activeGseaId, setActiveGseaId] = useState<string | null>(null);
-  const [inspection, setInspection] = useState<FileInspection | null>(null);
-  const [analysis, setAnalysis] = useState<ProcessResult | null>(null);
-  const [gsea, setGsea] = useState<GseaResult | null>(null);
-  const [visualization, setVisualization] = useState<VisualizationResult | null>(null);
+  const [openingProjectId, setOpeningProjectId] = useState("");
+  const [analysisOperationBusy, setAnalysisOperationBusy] = useState(false);
+  const [runOperation] = useState(() => createAnalysisOperation(setAnalysisOperationBusy));
+  const progressCounter = useRef(0);
+  const progressScope = useRef<{ token: string; isCurrent: () => boolean } | null>(null);
+  const [selection] = useState(() => createWorkspaceSelection(setOpeningProjectId));
+  const workspaceScope = selection.capture();
+  const { isCurrent: isCurrentWorkspace, canInteract } = workspaceScope;
+  const [projectModal, setProjectModal] = useState<ProjectModal | null>(null);
   const [resultTab, setResultTab] = useState("genes");
-  const [ncsChart, setNcsChart] = useState("density");
-  const [plotSection, setPlotSection] = useState<PlotSection>("gene");
-  const [health, setHealth] = useState<HealthResult | null>(null);
-  const [progress, setProgress] = useState("Runtime standing by");
-  const [projectDialogOpen, setProjectDialogOpen] = useState(false);
+  const [ncsChart, setNcsChart] = useState<NcsView>(defaultNcsView);
+  const [plotDrafts, setPlotDrafts] = useState<Partial<Record<PlotSection, PlotDraft>>>({});
+  const plotDraft = plotDrafts[plotSection] ?? createPlotDraft(plotSection, sectionFigure?.visualization ?? null);
+  const [health, setHealth] = useState<RuntimeHealth>({ phase: "idle" });
+  const [refreshHealth] = useState(() => createRuntimeHealthCheck(
+    () => desktopApi.request({ command: "health" }),
+    setHealth,
+  ));
+  const [progress, setProgress] = useState("");
+  const [catalog] = useState(() => createProjectCatalog(
+    () => desktopApi.isDesktop() ? desktopApi.projects.list() : Promise.resolve([]),
+    setProjects,
+  ));
+  const { refresh: refreshProjects } = catalog;
+  const [saveProjectResult] = useState(() => createProjectResultSaver(setProgress, catalog.refreshAfterChange));
+  const [{ showChooser, showLibrary, dismiss }] = useState(() =>
+    createProjectModalActions(refreshProjects, setProjectModal, setProgress));
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -70,244 +102,371 @@ export function AtopWorkbench() {
       // Project state is read from the selected folder, never browser storage.
     }
   }, []);
-  const refreshHealth = useCallback(async () => {
-    setProgress("Checking the analysis runtime…");
-    try {
-      const result = await desktopApi.request<HealthResult>({ command: "health" });
-      setHealth(result);
-      setProgress(result.status === "ready" ? "Analysis runtime ready" : result.rVersion);
-    } catch (error) { setProgress(error instanceof Error ? error.message : String(error)); }
-  }, []);
+  useEffect(() => { void refreshHealth(); }, [refreshHealth]);
 
   useEffect(() => {
-    void refreshHealth();
     let timer: number | null = null;
-    let pendingMessage = "";
+    let pending: AnalysisProgress | undefined;
+    function isActive(event: AnalysisProgress) {
+      const scope = progressScope.current;
+      return scope !== null && scope.token === event.progressToken && scope.isCurrent();
+    }
     const flush = () => {
       timer = null;
-      setProgress((current) => current === pendingMessage ? current : pendingMessage);
+      if (pending?.message && isActive(pending)) setProgress(pending.message);
+      pending = undefined;
     };
     const unsubscribe = desktopApi.subscribeProgress((event) => {
-      if (!event.message) return;
-      pendingMessage = event.message;
+      if (!event.message || !isActive(event)) return;
+      pending = event;
       if (timer === null) timer = window.setTimeout(flush, 120);
     });
     return () => {
       unsubscribe();
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [refreshHealth]);
-
-  const refreshProjects = useCallback(async () => {
-    if (!desktopApi.isDesktop()) return [];
-    const savedProjects = await desktopApi.projects.list();
-    setProjects(savedProjects);
-    return savedProjects;
   }, []);
 
-  const applyWorkspace = useCallback((opened: SavedProjectWorkspace) => {
+  const updateWorkspace = useCallback((patch: Partial<ActiveProjectWorkspace>) => {
+    setWorkspace((current) => ({ ...current, ...patch }));
+  }, []);
+
+  const applyWorkspace = useCallback((
+    opened: OpenProjectResult, restoredCheckpoints: WorkspaceCheckpoints, targetView?: View,
+  ) => {
     setResultTab("genes");
     setNcsChart("density");
-    setProject(opened.project);
-    setScreenPath(opened.screenPath);
-    setActiveAnalysisId(opened.activeAnalysisId);
-    setActiveGseaId(opened.activeGseaId);
-    setInspection(opened.inspection);
-    setAnalysis(opened.analysis);
-    setGsea(opened.gsea);
-    setGseaRun(opened.gseaRun ?? null);
-    setVisualization(opened.visualization);
-    setHistory(opened.history);
-    setArtifact(opened.artifact);
-    setArtifactOpen(false);
-    setView(opened.analysis ? "results" : "analysis");
+    setWorkspace(restoreWorkspace(opened, restoredCheckpoints));
+    setScreenDraft(null);
+    setScreenFileState({ reading: false, error: "" });
+    setGseaDraft(null);
+    setPlotDrafts({});
+    setPage(current => navigatePage(current, targetView ?? (opened.workspace.analysis ? "results" : "analysis")));
   }, []);
 
-  const openSavedProject = useCallback(async (projectId: string, closeLibrary = true, selection?: { analysisId?: string; gseaId?: string }) => {
+  const openSavedProject = useCallback(async (
+    projectId: string, closeLibrary = true, projectSelection?: ProjectSelection, targetView?: View,
+  ) => {
     if (!desktopApi.isDesktop()) return;
-    setProjectBusyId(projectId);
+    const opening = selection.beginOpen(projectId);
     setProgress("Opening the saved project…");
     try {
-      const opened = await desktopApi.projects.open(projectId, selection);
-      applyWorkspace({ project: opened.project, ...opened.workspace, restore: opened.restore });
-      if (opened.restore.analysisStateRds || opened.restore.gseaStateRds) {
-        await desktopApi.request({ command: "restore_state", parameters: opened.restore });
-      }
-      if (closeLibrary) setProjectLibraryOpen(false);
-      setProgress("Project opened.");
-    } catch (error) { setProgress(error instanceof Error ? error.message : String(error)); }
-    finally { setProjectBusyId(""); }
-  }, [applyWorkspace]);
+      const resolved = await resolveSelectedWorkspace(
+        opening.isCurrent,
+        () => desktopApi.projects.open(projectId, projectSelection),
+        parameters => desktopApi.request({
+          command: "restore_state", parameters: {
+            ...parameters, reportCheckpointErrors: true, reportPairedCountColumns: true, reportPathwayHighlights: true,
+          },
+        }),
+      );
+      if (!resolved || !opening.commit()) return;
+      applyWorkspace(resolved.opened, resolved.checkpoints, targetView);
+      if (closeLibrary) dismiss("library");
+      setProgress(resolved.restoreError ?? "Project opened.");
+    } catch (error) {
+      if (opening.isCurrent()) setProgress(error instanceof Error ? error.message : String(error));
+    } finally {
+      opening.finish();
+    }
+  }, [applyWorkspace, dismiss, selection]);
 
   useEffect(() => {
     if (!desktopApi.isDesktop()) return;
     let cancelled = false;
+    const isCurrent = selection.captureIntent();
     void (async () => {
       try {
         const savedProjects = await refreshProjects();
-        if (cancelled) return;
+        if (cancelled || !isCurrent()) return;
         const remembered = savedProjects.find((candidate) => candidate.id === project.id);
         if (remembered) return void await openSavedProject(remembered.id, false);
         if (savedProjects[0]) return void await openSavedProject(savedProjects[0].id, false);
         if (!cancelled) {
-          setProject(defaultProject);
-          setProjects([]);
-          setHistory([]);
-          setScreenPath("");
-          setInspection(null);
-          setAnalysis(null);
-          setGsea(null); setGseaRun(null);
-          setVisualization(null);
-          setArtifact(null);
-          setArtifactOpen(false);
-          setProjectDialogOpen(true);
+          setWorkspace(emptyProjectWorkspace(defaultProject));
+          setPage(current => ({ ...current, artifactOpen: false }));
+          showChooser();
           setProgress("Choose a project folder to begin");
         }
-      } catch (error) { if (!cancelled) setProgress(error instanceof Error ? error.message : String(error)); }
+      } catch (error) { if (!cancelled && isCurrent()) setProgress(error instanceof Error ? error.message : String(error)); }
     })();
     return () => { cancelled = true; };
     // Initial desktop workspace resolution intentionally runs only once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const openArtifact = useCallback((nextArtifact: Artifact) => { setArtifact(nextArtifact); setArtifactOpen(true); }, []);
-  const navigate = useCallback((nextView: View) => {
+  const navigate = useCallback((nextView: View, section?: PlotSection) => {
     if (analysisRequiredViews.has(nextView) && !analysis) { setProgress("Complete Screen Analysis first"); return; }
-    setArtifactOpen(nextView === "visualize");
-    setView(nextView);
+    setPage(current => navigatePage(current, nextView, section));
   }, [analysis]);
+
+  const resetWorkspace = useCallback((nextProject: Project, retainedHistory?: SavedHistoryEntry[]) => {
+    const scope = selection.reset();
+    setWorkspace(emptyProjectWorkspace(nextProject, retainedHistory));
+    setScreenDraft(null);
+    setGseaDraft(null);
+    setPlotDrafts({});
+    setScreenFileState({ reading: false, error: "" });
+    setPage(current => navigatePage(current, "analysis", "gene"));
+    if (desktopApi.isDesktop()) {
+      void desktopApi.request({ command: "restore_state", parameters: { analysisStateRds: null, gseaStateRds: null } })
+        .catch(error => { if (scope.canInteract()) setProgress(error instanceof Error ? error.message : String(error)); });
+    }
+  }, [selection]);
 
   const startNewAnalysis = useCallback(() => {
     if (!project.workspacePath) {
-      setProjectDialogOpen(true);
+      showChooser();
       setProgress("Choose a project folder before adding a Screen analysis.");
       return;
     }
-    setActiveAnalysisId(null);
-    setActiveGseaId(null);
-    setScreenPath("");
-    setInspection(null);
-    setAnalysis(null);
-    setGsea(null); setGseaRun(null);
-    setVisualization(null);
-    setArtifact(null);
-    setArtifactOpen(false);
-    setPlotSection("gene");
-    setView("analysis");
+    resetWorkspace(project, history);
     setProgress("New analysis ready.");
-  }, [project.workspacePath]);
+  }, [project, history, resetWorkspace, showChooser]);
 
-  const clearWorkspace = useCallback((nextProject: Project) => {
-    setProject(nextProject); setHistory([]); setScreenPath(""); setInspection(null); setAnalysis(null); setGsea(null); setGseaRun(null);
-    setActiveAnalysisId(null); setActiveGseaId(null);
-    setVisualization(null); setArtifact(null); setArtifactOpen(false); setPlotSection("gene"); setView("analysis");
-  }, []);
-
-  async function createProject({ name, rootPath }: ProjectDraft) {
-    if (!rootPath) {
-      setProgress("Choose a project folder before continuing.");
+  async function createProject({ name, rootPath, expectedProjectId }: ProjectDraft) {
+    if (!rootPath) throw new Error("Choose a project folder before continuing.");
+    if (desktopApi.isDesktop()) {
+      const isRequested = selection.captureIntent();
+      const created = await desktopApi.projects.create({ name, folderPath: rootPath, expectedProjectId });
+      if (!isRequested()) {
+        catalog.refreshAfterChange();
+        return;
+      }
+      dismiss("chooser");
+      await openSavedProject(created.id, false);
       return;
     }
-    setProgress("Checking the selected project folder…");
-    try {
-      const now = new Date().toISOString();
-      const created = desktopApi.isDesktop()
-        ? await desktopApi.projects.create({ name, folderPath: rootPath })
-        : { ...defaultProject, id: `project-${Date.now()}`, name, rootPath, workspacePath: rootPath, createdAt: now, updatedAt: now };
-      if (desktopApi.isDesktop()) {
-        await refreshProjects();
-        await openSavedProject(created.id, false);
-      } else {
-        clearWorkspace(created);
-      }
-      setProjectDialogOpen(false);
-      setProgress(created.analysisCount > 0 ? "Project opened." : "Project ready.");
-    } catch (error) { setProgress(error instanceof Error ? error.message : String(error)); }
+    const now = new Date().toISOString();
+    resetWorkspace({
+      ...defaultProject, id: `project-${Date.now()}`, name, rootPath, workspacePath: rootPath,
+      createdAt: now, updatedAt: now,
+    });
+    dismiss("chooser");
+    setProgress("Project ready.");
   }
+
+  function changeScreenDraft(update: (draft: ScreenDraft) => ScreenDraft) {
+    if (canInteract()) setScreenDraft(current => update(current ?? draft));
+  }
+
+  const inspectScreenFile = useCallback(async (
+    path: string, apply: (inspection: FileInspection) => void, expectedInputSha256?: string,
+  ) => {
+    const scope = selection.capture();
+    if (!scope.canInteract()) return;
+    const isLatest = screenSelection.begin();
+    const canPublish = () => scope.isCurrent() && isLatest();
+    setScreenFileState({ reading: true, error: "" });
+    setProgress("Reading columns and previewing the selected file…");
+    try {
+      const inspected = await desktopApi.request({ command: "inspect_file", path, expectedInputSha256 });
+      if (!canPublish()) return;
+      apply(inspected);
+      setScreenFileState({ reading: false, error: "" });
+      if (scope.canInteract()) setProgress(`Loaded ${inspected.fileName} · ${inspected.columns.length} columns`);
+    } catch (error) {
+      if (!canPublish()) return;
+      setScreenFileState({ reading: false, error: error instanceof Error ? error.message : String(error) });
+      if (scope.canInteract()) setProgress("Unable to inspect this file");
+    }
+  }, [screenSelection, selection]);
+
+  function inspectScreenMatrix(path: string) {
+    if (!canInteract()) return Promise.resolve();
+    setPage(current => current === page && current.artifactOpen ? { ...current, artifactOpen: false } : current);
+    return inspectScreenFile(path, inspected =>
+      setScreenDraft(current => applyInspectedMatrix(current ?? draft, path, inspected)));
+  }
+
+  const recoverInspection = view === "analysis" && !inspection && !screenDraft && analysis && workspace.screenResultFile;
+  const savedInputChecksum = draft.expectedInputSha256;
+  useEffect(() => {
+    if (!recoverInspection || !screenPath || openingProjectId) return;
+    void inspectScreenFile(screenPath, inspected => updateWorkspace({ inspection: inspected }), savedInputChecksum);
+  }, [recoverInspection, screenPath, openingProjectId, inspectScreenFile, updateWorkspace, savedInputChecksum]);
 
   async function handleAnalysis(result: ProcessResult, metadata: AnalysisRunMetadata) {
-    const nextHistory = [newHistoryEntry("Screen analysis", `${result.summary.geneRows.toLocaleString()} gene rows`, "results"), ...history].slice(0, 20);
-    setResultTab("genes");
-    setNcsChart("density");
-    setAnalysis(result); setArtifact(null); setArtifactOpen(false); setGsea(null); setGseaRun(null); setVisualization(null); setHistory(nextHistory); setView("results");
-    if (!desktopApi.isDesktop() || project.id.startsWith("project-")) {
+    const { inputPreview, ...computedAnalysis } = result;
+    const computedInspection = inputPreview ? { ...metadata.inspection, ...inputPreview } : metadata.inspection;
+    const computedDraft = inputPreview && screenDraft ? { ...screenDraft, inspection: computedInspection } : screenDraft;
+    const historyEntry = newHistoryEntry("Screen analysis", `${result.summary.geneRows.toLocaleString()} gene rows`, "results");
+    if (isCurrentWorkspace()) {
+      setResultTab("genes");
+      setNcsChart("density");
+      setWorkspace(current => withComputedScreen(current, computedAnalysis, {
+        sourcePath: metadata.sourcePath, inspection: computedInspection,
+      }));
+      setScreenDraft(current => current === screenDraft ? computedDraft : current);
+      screenSelection.begin();
+      gseaSelection.begin();
+      setGseaDraft(null);
+      setPlotDrafts({});
+      setScreenFileState({ reading: false, error: "" });
+      setPage(current => completeAnalysisPage(current, page, "results"));
+    }
+    if (!desktopApi.isDesktop() || !project.workspacePath) {
+      if (!isCurrentWorkspace()) return;
+      setScreenDraft(null);
       const now = new Date().toISOString();
-      setProject((current) => ({ ...current, status: "completed", analysisCount: current.analysisCount + 1, updatedAt: now, completedAt: now }));
+      setWorkspace((current) => ({
+        ...current,
+        project: { ...current.project, status: "completed", analysisCount: current.project.analysisCount + 1, updatedAt: now, completedAt: now },
+      }));
       return;
     }
-    try {
-      setProgress("Saving analysis into the project workspace…");
-      const saved = await desktopApi.projects.saveAnalysis({ projectId: project.id, analysisId: activeAnalysisId || undefined, sourcePath: screenPath, inspection, analysis: result, analysisName: metadata.analysisName, config: metadata.config, history: nextHistory });
-      setProject(saved.project); setAnalysis(saved.analysis); setInspection(saved.inspection); setScreenPath(saved.inspection.path);
-      setActiveAnalysisId(saved.analysisId); setActiveGseaId(null);
-      await refreshProjects(); setProgress("Analysis saved.");
-    } catch (error) { setProgress(`Analysis completed, but project saving failed: ${error instanceof Error ? error.message : String(error)}`); }
+    await saveProjectResult(workspaceScope, {
+      pending: "Saving analysis into the project workspace…",
+      persist: () => desktopApi.projects.saveAnalysis({
+        projectId: project.id, analysisId: activeAnalysisId || undefined, sourcePath: metadata.sourcePath,
+        inspection: inputPreview ? undefined : computedInspection, analysis: result, analysisName: metadata.analysisName,
+        config: metadata.config, historyEntry,
+      }),
+      apply: saved => {
+        updateWorkspace({
+          project: saved.project,
+          analysis: saved.analysis,
+          inspection: saved.inspection,
+          screenPath: saved.screenPath,
+          screenConfig: saved.screenConfig,
+          activeAnalysisId: saved.analysisId,
+          screenResultFile: saved.screenResultFile,
+          history: saved.history ?? history,
+        });
+        setScreenDraft(current => current === computedDraft ? null : current);
+      },
+      success: "Analysis saved.",
+      failure: "Analysis completed, but project saving failed",
+    });
   }
 
-  async function handleGsea(result: GseaResult, metadata: GseaRunMetadata) {
-    const nextHistory = [newHistoryEntry("GSEA enrichment", `${result.positive.length + result.negative.length} pathway rows`, "gsea"), ...history].slice(0, 20);
-    setGsea(result); setGseaRun(metadata); setArtifactOpen(false); setView("gseaResults"); setHistory(nextHistory);
-    if (!desktopApi.isDesktop() || project.id.startsWith("project-")) return;
-    try {
-      setProgress("Saving GSEA output into the project workspace…");
-      const saved = await desktopApi.projects.saveGsea({ projectId: project.id, analysisId: activeAnalysisId || undefined, gseaId: activeGseaId || undefined, gsea: result, gmtPath: metadata.gmtPath, config: metadata.config, history: nextHistory });
-      setProject(saved.project); setGsea(saved.gsea); await refreshProjects(); setProgress("GSEA results saved.");
-      setActiveAnalysisId(saved.analysisId); setActiveGseaId(saved.gseaId);
-    } catch (error) { setProgress(`GSEA completed, but project saving failed: ${error instanceof Error ? error.message : String(error)}`); }
+  function changeGseaDraft(update: (draft: GseaDraft) => GseaDraft) {
+    if (canInteract() && isCurrentGseaDraft()) {
+      setGseaDraft(current => update(current ?? pathwayDraft));
+    }
+  }
+
+  async function handleGsea(result: GseaResult, metadata: GseaRunSettings) {
+    const historyEntry = newHistoryEntry("GSEA enrichment", `${result.positive.length + result.negative.length} pathway rows`, "gsea");
+    if (isCurrentWorkspace()) {
+      setWorkspace(current => ({
+        ...current, gsea: result, gseaResultFile: null,
+        gseaRun: { ...metadata, config: result.parameters ?? metadata.config }, checkpoints: { screen: true, pathway: true },
+        figures: current.figures.filter(figure => figureSection(figure) !== "pathway"),
+      }));
+      setPlotDrafts(current => ({ ...current, pathway: undefined }));
+      gseaSelection.begin();
+      setGseaDraft(null);
+      setPage(current => completeAnalysisPage(current, page, "gseaResults"));
+    }
+    if (!desktopApi.isDesktop()) return;
+    await saveProjectResult(workspaceScope, {
+      pending: "Saving GSEA output into the project workspace…",
+      persist: () => desktopApi.projects.saveGsea({
+        ...requireSavedResultSource(workspace, "screen"), gseaId: activeGseaId || undefined,
+        gsea: result, gmtPath: metadata.gmtPath, config: metadata.config, historyEntry,
+      }),
+      apply: saved => {
+        updateWorkspace({
+          project: saved.project, gsea: saved.gsea, gseaRun: saved.gseaRun, activeAnalysisId: saved.analysisId,
+          activeGseaId: saved.gseaId, gseaResultFile: saved.gseaResultFile, history: saved.history ?? history,
+        });
+        setGseaDraft(current => current?.gmtPath === metadata.gmtPath
+          ? selectGseaInput(current, saved.gseaRun.gmtPath, saved.gsea.parameters?.gmt_sha256)
+          : current);
+      },
+      success: "GSEA results saved.",
+      failure: "GSEA completed, but project saving failed",
+    });
+  }
+
+  function changePlotDraft(update: (draft: PlotDraft) => PlotDraft) {
+    if (!canInteract()) return;
+    setPlotDrafts(current => ({
+      ...current,
+      [plotSection]: update(current[plotSection] ?? plotDraft),
+    }));
   }
 
   async function handleVisualization(result: VisualizationResult, nextArtifact: Artifact) {
-    setVisualization(result);
-    if (!desktopApi.isDesktop() || project.id.startsWith("project-")) return;
-    try {
-      const saved = await desktopApi.projects.saveVisualization({ projectId: project.id, analysisId: activeAnalysisId || undefined, visualization: result, artifact: nextArtifact });
-      setProject(saved.project); setVisualization(saved.visualization); if (saved.artifact) openArtifact(saved.artifact);
-      await refreshProjects(); setProgress("Figure saved.");
-    } catch (error) { setProgress(`Figure rendered, but project saving failed: ${error instanceof Error ? error.message : String(error)}`); }
+    if (isCurrentWorkspace()) {
+      setWorkspace(current => withWorkspaceFigure(current, { visualization: result, artifact: nextArtifact }));
+    }
+    if (!desktopApi.isDesktop()) return;
+    const source = plotSectionForType(result.plotType) === "pathway" ? "gsea" : "screen";
+    await saveProjectResult(workspaceScope, {
+      persist: () => desktopApi.projects.saveVisualization({
+        ...requireSavedResultSource(workspace, source),
+        visualization: result, artifact: nextArtifact,
+      }),
+      apply: saved => setWorkspace(current => withWorkspaceFigure({ ...current, project: saved.project }, {
+        visualization: saved.visualization, artifact: saved.artifact ?? nextArtifact,
+      })),
+      success: "Figure saved.",
+      failure: "Figure rendered, but project saving failed",
+    });
   }
 
-  async function deleteSavedProject(target: Project) {
-    setProjectBusyId(target.id);
-    try {
-      await desktopApi.projects.delete(target.id);
-      const remaining = await refreshProjects();
-      if (target.id === project.id) {
-        if (remaining[0]) await openSavedProject(remaining[0].id, false);
-        else { clearWorkspace(defaultProject); setProjects([]); setProjectDialogOpen(true); }
+  async function removeSavedProject(target: Project) {
+    if (!await desktopApi.projects.delete(target.id)) throw new Error("The project could not be removed from the list.");
+    const remaining = catalog.removeCommitted(target.id);
+    catalog.refreshAfterChange();
+    if (!isCurrentWorkspace()) return;
+    if (target.id !== project.id) {
+      if (canInteract()) setProgress("Project removed from the list.");
+      return;
+    }
+    resetWorkspace(defaultProject);
+    if (remaining[0]) {
+      void openSavedProject(remaining[0].id, false);
+    } else {
+      showChooser();
+      setProgress("Choose a project folder to begin");
+    }
+  }
+
+  const runAnalysisOperation: RunAnalysisOperation = async operation => {
+    if (!canInteract()) throw new Error("Wait for the selected project to open.");
+    const request: ScopedAnalysisRequest = async payload => {
+      const token = `analysis-${++progressCounter.current}`;
+      progressScope.current = { token, isCurrent: canInteract };
+      const checkpoint = checkpointForAnalysisRequest(payload, analysis, gsea);
+      try {
+        return await desktopApi.request({ ...payload, checkpoint, progressToken: token });
+      } finally {
+        progressScope.current = null;
       }
-      setProgress("Project removed from the app. Files remain in its project folder.");
-    } catch (error) { setProgress(error instanceof Error ? error.message : String(error)); }
-    finally { setProjectBusyId(""); }
-  }
-
-  async function showProjectLibrary() {
-    try { await refreshProjects(); setProjectLibraryOpen(true); }
-    catch (error) { setProgress(error instanceof Error ? error.message : String(error)); }
-  }
-
+    };
+    await runOperation(() => operation(request));
+  };
+  const onWorkspaceProgress = (message: string) => { if (canInteract()) setProgress(message); };
   const screenModule = view === "analysis" || view === "results";
   const pathwayModule = view === "gsea" || view === "gseaResults";
   const analysisName = project.analyses?.find(item => item.id === activeAnalysisId)?.name ?? project.name;
   const parameters = view === "results" ? (
     <ResultPicker analysis={analysis} tab={resultTab} chart={ncsChart} onTab={setResultTab} onChart={setNcsChart}/>
   ) : view === "analysis" ? (
-    <AnalysisView key={project.id + (activeAnalysisId ?? "new")} analysis={analysis} inspection={inspection}
-      onAnalysis={(result, metadata) => void handleAnalysis(result, metadata)} onInspection={setInspection}
-      onPath={path => { setScreenPath(path); setView("analysis"); setArtifactOpen(false); }}
-      onProgress={setProgress} path={screenPath} projectName={analysisName}/>
+    <AnalysisView key={project.id + (activeAnalysisId ?? "new")} draft={draft} onDraftChange={changeScreenDraft}
+      onAnalysis={handleAnalysis} runOperation={runAnalysisOperation} operationBusy={analysisOperationBusy}
+      onInspect={inspectScreenMatrix} inspecting={screenFileState.reading} inspectionError={screenFileState.error}
+      onProgress={onWorkspaceProgress} projectName={analysisName}/>
   ) : pathwayModule ? (
-    <GseaView key={project.id + activeAnalysisId + activeGseaId} analysis={analysis} initialRun={gseaRun}
-      onGsea={(result, metadata) => void handleGsea(result, metadata)} onProgress={setProgress}/>
+    <GseaView key={project.id + activeAnalysisId + activeGseaId} analysis={analysis} screenCheckpointMissing={checkpoints.screen === false} draft={pathwayDraft} onDraftChange={changeGseaDraft}
+      onGsea={handleGsea} runOperation={runAnalysisOperation} operationBusy={analysisOperationBusy} onProgress={onWorkspaceProgress}/>
   ) : view === "visualize" ? (
-    <VisualizationView analysis={analysis} gsea={gsea} inspection={inspection} onArtifact={openArtifact}
-      onProgress={setProgress} onVisualization={(result, figure) => void handleVisualization(result, figure)} plotSection={plotSection}/>
+    <VisualizationView key={plotSection} analysis={analysis} gsea={gsea}
+      screenCheckpointMissing={checkpoints.screen === false} pathwayCheckpointMissing={checkpoints.pathway === false}
+      draft={plotDraft} onDraftChange={changePlotDraft}
+      onRenderStart={() => {
+        if (canInteract()) setPage(current => current === page ? { ...current, artifactOpen: true } : current);
+      }}
+      onProgress={onWorkspaceProgress} onVisualization={handleVisualization} runOperation={runAnalysisOperation} operationBusy={analysisOperationBusy} plotSection={plotSection}/>
   ) : null;
 
-  const plotPrefix = {gene: "gene_", sgrna: "sgrna_", pathway: "gsea_"}[plotSection];
-  const matchingArtifact = view !== "visualize" || !visualization || visualization.plotType.startsWith(plotPrefix) ? artifact : null;
+  const previewFigure = view === "visualize" ? sectionFigure : workspaceFigure(figures);
   let content;
   if (artifactOpen) {
-    content = <ArtifactPanel artifact={matchingArtifact} projectName={project.name} projectPath={project.workspacePath}/>;
+    content = <ArtifactPanel artifact={previewFigure?.artifact ?? null} projectName={project.name} projectPath={project.workspacePath}/>;
   } else if (view === "home") {
     content = <HomeView projectName={project.name} analysisReady={Boolean(analysis)} onNavigate={navigate}/>;
   } else if (view === "settings") {
@@ -316,33 +475,38 @@ export function AtopWorkbench() {
     content = <ResultsView analysis={analysis} tab={resultTab} chart={ncsChart}/>;
   } else if (pathwayModule) {
     content = <GseaResultsView gsea={gsea}/>;
-  } else if (view === "analysis" && inspection) {
-    content = <section className="input-preview"><header className="canvas-heading"><Icon name="database"/><h2>Input preview</h2><span title={inspection.fileName}>{inspection.fileName}</span></header><DataTable rows={inspection.preview} empty="No preview rows."/></section>;
+  } else if (view === "analysis" && draft.inspection) {
+    content = <section className="input-preview"><header className="canvas-heading"><Icon name="database"/><h2>Input preview</h2><span title={draft.inspection.fileName}>{draft.inspection.fileName}</span></header><DataTable rows={draft.inspection.preview} empty="No preview rows."/></section>;
   } else {
     content = <div className="output-empty"><Icon name={screenModule ? "database" : "image"} size={26}/>
       <span>{screenModule ? "Choose a count matrix to preview its rows." : "Figure preview hidden."}</span></div>;
   }
 
-  return <AnimatedSidebarProvider className="atop-shell" motionPreset="smooth" style={{"--sidebar-width": sidebarWidth + "px"}}
+  return <AnimatedSidebarProvider className="atop-shell" style={{"--sidebar-width": "260px"}}
     open={!sidebarCollapsed} onOpenChange={open => setSidebarCollapsed(!open)}>
-    <div className="product-shell" data-product-mode="bio">
-      <WorkspaceTitlebar projectName={project.name} pageTitle={view === "visualize" ? plotTitles[plotSection] : pageTitles[view]} sidebarOpen={!sidebarCollapsed} previewOpen={artifactOpen}
-        onToggleSidebar={() => setSidebarCollapsed(open => !open)} onTogglePreview={() => setArtifactOpen(open => !open)} />
-      <div className="product-base">
-          <Sidebar open={!sidebarCollapsed} onWidth={setSidebarWidth} project={project} analysis={analysis} gsea={gsea} view={view} plotSection={plotSection}
-            onCreateProject={() => setProjectDialogOpen(true)} onNavigate={navigate} onNewAnalysis={startNewAnalysis} onOpenLibrary={() => void showProjectLibrary()}
-            onOpenAnalysis={analysisId => void openSavedProject(project.id, false, {analysisId})}
-            onOpenGsea={(analysisId,gseaId) => void openSavedProject(project.id, false, {analysisId,gseaId}).then(() => setView("gseaResults"))} onPlotSection={setPlotSection}/>
-        <div className="product-surface"><div className="product-bio-workspace">
-          {parameters && <ParameterPane>{parameters}</ParameterPane>}
+    <div className="product-shell">
+      <Sidebar open={!sidebarCollapsed} project={project} analysis={analysis} gsea={gsea} view={view} plotSection={plotSection}
+        onCreateProject={showChooser} onNavigate={navigate} onNewAnalysis={startNewAnalysis} onOpenLibrary={trigger => void showLibrary(trigger)}
+        onOpenAnalysis={analysisId => void openSavedProject(project.id, false, {analysisId})}
+        onOpenGsea={(analysisId,gseaId) => void openSavedProject(project.id, false, {analysisId,gseaId}, "gseaResults")}/>
+      <div className="workspace-frame">
+        <WorkspaceTitlebar projectName={project.name} pageTitle={view === "visualize" ? plotTitles[plotSection] : pageTitles[view]} sidebarOpen={!sidebarCollapsed} previewOpen={artifactOpen}
+          onToggleSidebar={() => setSidebarCollapsed(open => !open)} onTogglePreview={() => setPage(current => ({ ...current, artifactOpen: !current.artifactOpen }))} />
+        <div className="product-surface">
+          {parameters && <ParameterPane inert={Boolean(openingProjectId)}>{parameters}</ParameterPane>}
           <AnimatedSidebarInset className="workspace-main">
-            <div className="product-page screen-page result-canvas" role="region" aria-label={parameters ? "Results" : pageTitles[view]}>{content}</div>
+            <div className="result-canvas" role="region" aria-label={parameters ? "Results" : pageTitles[view]}>{content}</div>
           </AnimatedSidebarInset>
-        </div></div>
+        </div>
+        <footer role="status" className="screen-status">{progress}</footer>
       </div>
-      <footer role="status" className="screen-status">{progress}</footer>
-      <ProjectDialog open={projectDialogOpen} onClose={() => setProjectDialogOpen(false)} onCreate={(draft) => void createProject(draft)} required={!project.workspacePath} />
-      {projectLibraryOpen ? <ProjectLibrary busyId={projectBusyId} onClose={() => setProjectLibraryOpen(false)} onDelete={(target) => void deleteSavedProject(target)} onOpen={(target) => void openSavedProject(target.id)} onOpenAnalysis={(target, analysisId) => void openSavedProject(target.id, true, { analysisId }).then(() => setView("results"))} onOpenGsea={(target, analysisId, gseaId) => void openSavedProject(target.id, true, { analysisId, gseaId }).then(() => setView("gseaResults"))} projects={projects} /> : null}
+      {projectModal?.kind === "chooser" && <ProjectDialog onClose={() => dismiss("chooser")} onCreate={createProject}
+        required={!project.workspacePath} returnFocus={projectModal.trigger}/>}
+      {projectModal?.kind === "library" && <ProjectLibrary openingId={openingProjectId} onClose={() => dismiss("library")}
+        onRemove={removeSavedProject} onOpen={(target) => void openSavedProject(target.id)}
+        onOpenAnalysis={(target, analysisId) => void openSavedProject(target.id, true, { analysisId }, "results")}
+        onOpenGsea={(target, analysisId, gseaId) => void openSavedProject(target.id, true, { analysisId, gseaId }, "gseaResults")}
+        projects={projects} returnFocus={projectModal.trigger}/>}
     </div>
   </AnimatedSidebarProvider>;
 }

@@ -1,11 +1,30 @@
 # Helpers shared by the ATOP GSEA running-plot pipeline.
 
-format_gsea_pathway_name_atop <- function(x, width = 55) {
-    value <- gsub("_", " ", toupper(gsub("\n", " ", as.character(x))))
-    if (!is.null(width) && is.finite(width) && width > 0) {
-        value <- stringr::str_wrap(value, width = width)
+resolve_gsea_pathway_colours_atop <- function(colours, selected, direction, palette) {
+    count <- length(selected)
+    colours <- rep_len(as.character(colours), max(selected))[selected]
+    valid <- grepl("^#[0-9A-Fa-f]{6}$", colours)
+    if (all(valid)) return(colours)
+
+    defaults <- if (count == 1L) {
+        palette[[if (direction == "negative") "depletion" else "enrichment"]]
+    } else {
+        grDevices::colorRampPalette(palette[c("enrichment", "lightEnrichment", "lightDepletion", "depletion")])(count)
     }
-    value
+    colours[!valid] <- defaults[!valid]
+    colours
+}
+
+gsea_pathway_labels_atop <- function(rows) {
+    ids <- as.character(rows$ID)
+    names_to_display <- as.character(rows$OriginalDescription %||% ids)
+    missing <- is.na(names_to_display) | !nzchar(names_to_display)
+    names_to_display[missing] <- ids[missing]
+    labels <- gsub("_", " ", toupper(gsub("\n", " ", names_to_display)), fixed = TRUE)
+    comparable <- stringr::str_squish(labels)
+    ambiguous <- duplicated(comparable) | duplicated(comparable, fromLast = TRUE)
+    labels[ambiguous] <- ids[ambiguous]
+    stats::setNames(labels, ids)
 }
 
 format_gsea_p_atop <- function(x) {
@@ -14,54 +33,28 @@ format_gsea_p_atop <- function(x) {
     formatC(x, digits = 3, format = "fg")
 }
 
-normalize_gsea_pathway_labels_atop <- function(gsea_object) {
-    if (is.null(gsea_object) || !inherits(gsea_object, "gseaResult")) {
-        stop("Input is not a valid gseaResult S4 object.", call. = FALSE)
-    }
-
-    original_ids <- as.character(gsea_object@result$ID)
-    display_ids <- toupper(gsub("_", " ", original_ids, fixed = TRUE))
-    id_map <- stats::setNames(display_ids, original_ids)
-
-    gsea_object@result$ID <- unname(id_map[original_ids])
-    if ("Description" %in% names(gsea_object@result)) {
-        gsea_object@result$Description <- unname(id_map[original_ids])
-    }
-    rownames(gsea_object@result) <- unname(id_map[original_ids])
-
-    remap_ids <- function(ids) {
-        mapped <- unname(id_map[ids])
-        mapped[is.na(mapped)] <- ids[is.na(mapped)]
-        mapped
-    }
-
-    if (!is.null(gsea_object@geneSets) && length(gsea_object@geneSets) > 0L) {
-        names(gsea_object@geneSets) <- remap_ids(names(gsea_object@geneSets))
-    }
-    if (!is.null(gsea_object@permScores)) {
-        if (!is.null(rownames(gsea_object@permScores))) {
-            rownames(gsea_object@permScores) <- remap_ids(rownames(gsea_object@permScores))
-        }
-        if (!is.null(colnames(gsea_object@permScores))) {
-            colnames(gsea_object@permScores) <- remap_ids(colnames(gsea_object@permScores))
-        }
-    }
-    if (!is.null(gsea_object@termsim)) {
-        if (!is.null(rownames(gsea_object@termsim))) {
-            rownames(gsea_object@termsim) <- remap_ids(rownames(gsea_object@termsim))
-        }
-        if (!is.null(colnames(gsea_object@termsim))) {
-            colnames(gsea_object@termsim) <- remap_ids(colnames(gsea_object@termsim))
-        }
-    }
-
-    list(object = gsea_object, id_map = id_map)
-}
-
 gsea_pathway_rows_atop <- function(gsea_object, pathway_ids) {
     rows <- as.data.frame(gsea_object@result, stringsAsFactors = FALSE)
-    rows <- rows[rows$ID %in% pathway_ids, , drop = FALSE]
     rows[match(pathway_ids, rows$ID), , drop = FALSE]
+}
+
+gsea_available_pathways_atop <- function(gsea_object) {
+    if (!inherits(gsea_object, "gseaResult")) return(character())
+    intersect(as.character(gsea_object@result$ID), names(gsea_object@geneSets))
+}
+
+gsea_core_genes_atop <- function(result_rows) {
+    if (!"core_enrichment" %in% names(result_rows)) return(rep(list(character()), nrow(result_rows)))
+    lapply(strsplit(as.character(result_rows$core_enrichment), "/", fixed = TRUE), function(genes) {
+        unique(genes[!is.na(genes) & nzchar(genes)])
+    })
+}
+
+gsea_pathway_highlights_atop <- function(gsea_object) {
+    ids <- gsea_available_pathways_atop(gsea_object)
+    if (!length(ids)) return(list())
+    genes <- gsea_core_genes_atop(gsea_pathway_rows_atop(gsea_object, ids))
+    Map(function(id, core) list(pathwayId = id, genes = I(core)), ids, genes, USE.NAMES = FALSE)
 }
 
 resolve_gsea_highlighted_genes_atop <- function(gsea_object, pathway_ids, highlighted_genes = NULL) {
@@ -69,14 +62,8 @@ resolve_gsea_highlighted_genes_atop <- function(gsea_object, pathway_ids, highli
     requested <- requested[!is.na(requested) & nzchar(requested)]
     if (length(requested) == 0L) return(NULL)
 
-    result_rows <- as.data.frame(gsea_object@result, stringsAsFactors = FALSE)
-    result_rows <- result_rows[result_rows$ID %in% pathway_ids, , drop = FALSE]
-    pathway_genes <- if ("core_enrichment" %in% names(result_rows)) {
-        unique(unlist(strsplit(as.character(result_rows$core_enrichment), "/", fixed = TRUE), use.names = FALSE))
-    } else {
-        character()
-    }
-    pathway_genes <- pathway_genes[!is.na(pathway_genes) & nzchar(pathway_genes)]
+    result_rows <- gsea_pathway_rows_atop(gsea_object, pathway_ids)
+    pathway_genes <- unique(unlist(gsea_core_genes_atop(result_rows), use.names = FALSE))
     missing_genes <- setdiff(requested, pathway_genes)
     if (length(missing_genes) == length(requested)) {
         stop(

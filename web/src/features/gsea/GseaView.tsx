@@ -1,8 +1,13 @@
-import {Button} from "@atop/ui";
+import { ParameterDisclosure } from "../../components/ParameterDisclosure";
+import { Card } from "../../../vendor/beui/components/motion/card";
+import { Button } from "../../../vendor/beui/components/motion/button/base";
 import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
-import type { GseaResult, ProcessResult } from "@atop-screen/ipc-contracts";
+import type { GseaResult, GseaRunSettings, ProcessResult } from "@atop-screen/ipc-contracts";
+import { gseaSettingsIssue, selectGseaInput, type GseaDraft } from "./gseaForm";
 import { desktopApi } from "../../services/desktop-api";
+import type { RunAnalysisOperation } from "../../domain/analysis-operation";
+import { rIntegerMax } from "../../domain/analysis-settings";
 import { fileName } from "../../domain/format";
 import { DataTable } from "../../components/DataTable";
 import { Icon } from "../../components/Icon";
@@ -10,51 +15,68 @@ import { ProcessingIndicator } from "../../components/ProcessingIndicator";
 import { NumberField, SelectField } from "../../components/FormFields";
 import { ErrorBanner, Prerequisite } from "../../components/WorkspacePrimitives";
 
-export type GseaRunMetadata = { gmtPath: string; config: Record<string, unknown> };
+type Props = {
+  draft: GseaDraft;
+  onDraftChange: (update: (draft: GseaDraft) => GseaDraft) => void;
+  analysis: ProcessResult | null;
+  screenCheckpointMissing: boolean;
+  onGsea: (result: GseaResult, metadata: GseaRunSettings) => Promise<void>;
+  runOperation: RunAnalysisOperation;
+  operationBusy: boolean;
+  onProgress: (message: string) => void;
+};
 
-export function GseaView({ analysis, initialRun, onGsea, onProgress }: { initialRun: GseaRunMetadata | null; analysis: ProcessResult | null; onGsea: (result: GseaResult, metadata: GseaRunMetadata) => void; onProgress: (message: string) => void }) {
+export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChange, onGsea, runOperation, operationBusy, onProgress }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const config = initialRun?.config;
-  const [gmtPath, setGmtPath] = useState(initialRun?.gmtPath ?? "");
-  const [seed, setSeed] = useState(Number(config?.permutation_seed ?? 123));
-  const [permutations, setPermutations] = useState(Number(config?.clp_n_permutations ?? 1000));
-  const [pCutoff, setPCutoff] = useState(Number(config?.clp_pvalue_cutoff ?? 1));
-  const [minSize, setMinSize] = useState(Number(config?.clp_min_gene_set_size ?? 15));
-  const [maxSize, setMaxSize] = useState(Number(config?.max_gene_set_size ?? 500));
-  const [algorithm, setAlgorithm] = useState(config?.clp_by === "permute" ? "permute" : "multilevel");
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const { gmtPath, expectedInputSha256, config } = draft;
+  const { permutation_seed: seed, clp_n_permutations: permutations, clp_pvalue_cutoff: pCutoff,
+    clp_min_gene_set_size: minSize, max_gene_set_size: maxSize, clp_by: algorithm } = config;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const screenIssue = !analysis ? "Run Screen analysis before enrichment."
+    : screenCheckpointMissing ? "Rerun Screen analysis to restore enrichment." : "";
+  const settingsIssue = gseaSettingsIssue(config);
+
+  function updateConfig<K extends keyof GseaDraft["config"]>(field: K, value: GseaDraft["config"][K]) {
+    onDraftChange(current => ({ ...current, config: { ...current.config, [field]: value } }));
+  }
 
   async function chooseGmt() {
-    const selected = await desktopApi.pickGmtFile();
-    if (selected) setGmtPath(selected);
-    else if (!desktopApi.isDesktop()) fileInput.current?.click();
+    try {
+      const selected = await desktopApi.pickGmtFile();
+      if (selected) {
+        onDraftChange(current => selectGseaInput(current, selected));
+        setError("");
+      }
+      else if (!desktopApi.isDesktop()) fileInput.current?.click();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : String(requestError));
+    }
   }
 
   function browserGmt(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    const localPath = file ? window.atop?.files.pathForFile(file) : null;
-    if (localPath) setGmtPath(localPath);
-    else if (file) setError("Use the Electron desktop shell to grant the analysis runtime access to this GMT file.");
+    if (event.target.files?.[0]) setError("Open the GMT file in the ATOP-SCREEN desktop app to run enrichment.");
   }
 
   async function runGsea() {
-    if (!analysis) {
-      setError("Complete Screen analysis before running GSEA.");
+    if (screenIssue) {
+      setError(screenIssue);
       return;
     }
     if (!gmtPath) {
       setError("Select a GMT gene-set file first.");
       return;
     }
+    if (settingsIssue) return;
     setBusy(true);
     setError("");
     onProgress("Running clusterProfiler GSEA…");
     try {
-      const result = await desktopApi.request<GseaResult>({ command: "gsea", gmtPath, parameters: { clp_n_permutations: permutations, clp_pvalue_cutoff: pCutoff, clp_min_gene_set_size: minSize, max_gene_set_size: maxSize, clp_by: algorithm, clp_seed_logical: true, permutation_seed: seed } });
-      onGsea(result, { gmtPath, config: { clp_n_permutations: permutations, clp_pvalue_cutoff: pCutoff, clp_min_gene_set_size: minSize, max_gene_set_size: maxSize, clp_by: algorithm, clp_seed_logical: true, permutation_seed: seed } });
-      onProgress("GSEA completed. Pathway results are available.");
+      await runOperation(async request => {
+        const result = await request({ command: "gsea", gmtPath, expectedInputSha256, parameters: config });
+        onProgress("GSEA completed. Pathway results are available.");
+        await onGsea(result, { gmtPath, config });
+      });
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : String(requestError));
       onProgress("GSEA stopped with an error");
@@ -65,35 +87,33 @@ export function GseaView({ analysis, initialRun, onGsea, onProgress }: { initial
 
   return (
     <div className="workspace-view">
-      {!analysis && <Prerequisite>Run screen analysis before enrichment.</Prerequisite>}
-      <section className="gsea-form">
+      {screenIssue && <Prerequisite>{screenIssue}</Prerequisite>}
+      <Card size="compact" className="gsea-form parameter-card">
         <h2>Gene sets</h2>
-        <div className="actions">
-          <Button variant="secondary" onClick={() => void chooseGmt()} type="button"><Icon name="file" />Choose local GMT</Button>
-          {gmtPath && <span title={gmtPath}>{fileName(gmtPath)}</span>}
+        <div className="file-picker">
+          {gmtPath && <span className="file-picker__name" title={gmtPath}><Icon name="file" size={16}/><span>{fileName(gmtPath)}</span></span>}
+          <Button variant={gmtPath ? "secondary" : "primary"} size="sm" disabled={operationBusy || busy} onClick={() => void chooseGmt()} type="button">
+            {gmtPath ? "Change file" : "Choose local GMT"}
+          </Button>
           <input accept=".gmt" hidden onChange={browserGmt} ref={fileInput} type="file" />
         </div>
-        <Button variant="ghost" className="analysis-disclosure" aria-expanded={advancedOpen}
-          onClick={() => setAdvancedOpen(current => !current)} type="button">
-          GSEA parameters <Icon name="chevronDown" size={15} />
-        </Button>
-        {advancedOpen && <div className="field-grid">
-          <SelectField label="Algorithm" value={algorithm} options={["multilevel", "permute"]} optionLabels={{multilevel:"Multilevel",permute:"Permutation"}} onChange={setAlgorithm} />
-          <NumberField label="Permutation seed" max={2147483647} value={seed} onChange={setSeed}/>
-          {algorithm === "permute" && <NumberField label="Permutations" min={1} value={permutations} onChange={setPermutations} />}
-          <NumberField label="P-value cutoff" value={pCutoff} step="0.01" onChange={setPCutoff} />
-          <NumberField label="Minimum gene-set size" min={1} value={minSize} onChange={setMinSize} />
-          <NumberField label="Maximum gene-set size" min={1} value={maxSize} onChange={setMaxSize} />
-        </div>}
-        <div className="actions run-action"><Button disabled={busy || !analysis || !gmtPath || !Number.isInteger(seed) || seed < 0 || seed > 2147483647 || (algorithm === "permute" && (!Number.isInteger(permutations) || permutations < 1))} onClick={() => void runGsea()} type="button">
+        <ParameterDisclosure label="GSEA parameters"><div className="field-grid">
+          <SelectField label="Algorithm" value={algorithm} options={["multilevel", "permute"]} optionLabels={{multilevel:"Multilevel",permute:"Permutation"}} onChange={value => updateConfig("clp_by", value)} />
+          <NumberField label="Permutation seed" max={rIntegerMax} value={seed} onChange={value => updateConfig("permutation_seed", value)}/>
+          {algorithm === "permute" && <NumberField label="Permutations" min={1} max={rIntegerMax} value={permutations} onChange={value => updateConfig("clp_n_permutations", value)} />}
+          <NumberField label="P-value cutoff" max={1} value={pCutoff} step="0.01" onChange={value => updateConfig("clp_pvalue_cutoff", value)} />
+          <NumberField label="Minimum gene-set size" min={1} max={rIntegerMax} value={minSize} onChange={value => updateConfig("clp_min_gene_set_size", value)} />
+          <NumberField label="Maximum gene-set size" min={1} max={rIntegerMax} value={maxSize} onChange={value => updateConfig("max_gene_set_size", value)} />
+        </div></ParameterDisclosure>
+        <div className="actions run-action"><Button disabled={operationBusy || busy || Boolean(screenIssue || settingsIssue) || !gmtPath} onClick={() => void runGsea()} type="button">
           {busy ? <ProcessingIndicator label="Running GSEA…" /> : <><Icon name="play" />Run GSEA</>}
         </Button></div>
-      </section>
-      {error && <ErrorBanner message={error} />}
+      </Card>
+      {(error || settingsIssue) && <ErrorBanner message={error || settingsIssue} />}
     </div>
   );
 }
 
 export function GseaResultsView({ gsea }: { gsea: GseaResult | null }) {
-  return <div className="workspace-view">{!gsea ? <Prerequisite>Run GSEA to see pathway results.</Prerequisite> : <div className="result-stack"><section className="panel-card"><div className="result-card-heading"><div><h2>Positive pathways</h2></div><span className="count-badge">{gsea.positive.length}</span></div><DataTable rows={gsea.positive} empty="No positive pathways were returned." /></section><section className="panel-card"><div className="result-card-heading"><div><h2>Negative pathways</h2></div><span className="count-badge">{gsea.negative.length}</span></div><DataTable rows={gsea.negative} empty="No negative pathways were returned." /></section></div>}</div>;
+  return <div className="workspace-view">{!gsea ? <Prerequisite>Run GSEA to see pathway results.</Prerequisite> : <div className="result-stack"><Card size="compact"><div className="result-card-heading"><div><h2>Positive pathways</h2></div><span className="count-badge">{gsea.positive.length}</span></div><DataTable rows={gsea.positive} empty="No positive pathways were returned." /></Card><Card size="compact"><div className="result-card-heading"><div><h2>Negative pathways</h2></div><span className="count-badge">{gsea.negative.length}</span></div><DataTable rows={gsea.negative} empty="No negative pathways were returned." /></Card></div>}</div>;
 }

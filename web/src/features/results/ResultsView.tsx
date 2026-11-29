@@ -1,12 +1,15 @@
-import { Button } from "@atop/ui";
+import { Card } from "../../../vendor/beui/components/motion/card";
+import { Button } from "../../../vendor/beui/components/motion/button/base";
 import type { ProcessResult } from "@atop-screen/ipc-contracts";
 import { DataTable } from "../../components/DataTable";
 import { Icon } from "../../components/Icon";
-import { Prerequisite } from "../../components/WorkspacePrimitives";
+import { ErrorBanner, Prerequisite } from "../../components/WorkspacePrimitives";
+import { isPrecomputedScreen } from "../../domain/analysis-settings";
 import { NcsCharts, NcsChartSelector } from "./NcsCharts";
+import type { NcsView } from "./ncs/spec";
 
 type Output = { id: string; label: string; group: string; rows?: ProcessResult["tables"]["genes"] };
-type ResultProps = { analysis: ProcessResult | null; tab: string; chart: string };
+type ResultProps = { analysis: ProcessResult | null; tab: string; chart: NcsView };
 
 function outputs(analysis: ProcessResult): Output[] {
   const { tables, summary: { parameters } } = analysis;
@@ -15,7 +18,7 @@ function outputs(analysis: ProcessResult): Output[] {
     { id: "sgrna", label: "sgRNA data", group: "ATOP", rows: tables.sgrna },
     { id: "filtered", label: "Below minimum guides", group: "ATOP", rows: tables.filtered ?? [] },
   ];
-  if (parameters.ncs_threshold !== undefined && parameters.ncs_enabled !== false && !parameters.skip_normalization)
+  if (parameters.ncs_threshold !== undefined && parameters.ncs_enabled !== false && !isPrecomputedScreen(parameters))
     items.push({ id: "ncsCharts", label: "NCS plots", group: "Quality control" });
   if (tables.ncsQc) items.push({ id: "ncs", label: "NCS retention by gene", group: "Quality control", rows: tables.ncsQc });
   if (tables.ncsExcluded?.length) items.push({ id: "ncsExcluded", label: "Below NCS cutoff", group: "Quality control", rows: tables.ncsExcluded });
@@ -27,14 +30,14 @@ function outputs(analysis: ProcessResult): Output[] {
 }
 
 export function ResultPicker({ analysis, tab, chart, onTab, onChart }: ResultProps & {
-  onTab: (id: string) => void; onChart: (id: string) => void;
+  onTab: (id: string) => void; onChart: (id: NcsView) => void;
 }) {
   if (!analysis) return null;
   const items = outputs(analysis);
   const selected = items.find(item => item.id === tab) ?? items[0];
   return <div className="workspace-view result-picker">
     {Array.from(new Set(items.map(item => item.group))).map(group =>
-      <section key={group}>
+      <Card key={group} size="compact" className="parameter-card">
         <h2>{group}</h2>
         <div className="result-options">
           {items.filter(item => item.group === group).map(item =>
@@ -46,7 +49,7 @@ export function ResultPicker({ analysis, tab, chart, onTab, onChart }: ResultPro
           )}
         </div>
         {selected.id === "ncsCharts" && group === selected.group && <NcsChartSelector view={chart} onChange={onChart}/>}
-      </section>
+      </Card>
     )}
   </div>;
 }
@@ -55,9 +58,13 @@ export function ResultsView({ analysis, tab, chart }: ResultProps) {
   if (!analysis) return <Prerequisite>Run screen analysis to see results.</Prerequisite>;
   const items = outputs(analysis);
   const active = items.find(item => item.id === tab) ?? items[0];
-  return <section className="results-table-panel">
+  const { mageck } = analysis.summary.parameters;
+  const mageckError = mageck && typeof mageck === "object" && "status" in mageck && mageck.status === "failed" &&
+    "error" in mageck && typeof mageck.error === "string" ? mageck.error : "";
+  return <Card size="compact" className="results-table-panel">
     <header className="canvas-heading"><Icon name={active.id === "ncsCharts" ? "bar" : "database"}/><h2>{active.label}</h2></header>
+    {mageckError && <ErrorBanner message={`MAGeCK RRA failed. ${mageckError}`}/>}
     {active.id === "ncsCharts" ? <div className="ncs-sheet"><NcsCharts analysis={analysis} view={chart}/></div> :
       <DataTable key={active.id} rows={active.rows} empty={active.id === "filtered" ? "All genes met the minimum guide count." : "No rows."}/>}
-  </section>;
+  </Card>;
 }

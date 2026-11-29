@@ -1,6 +1,5 @@
 import {useMemo, useState} from "react";
-import {Button, Input} from "@atop/ui";
-import {Popover, PopoverContent, PopoverTrigger} from "@atop/ui/motion/popover";
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "../../vendor/beui/components/motion/combobox";
 type SearchableSelectFieldProps = {
   label: string;
   onChange: (value: string) => void;
@@ -14,15 +13,14 @@ type SearchableSelectFieldProps = {
   value: string;
 };
 export function SearchableSelectField({label, options, value, onChange, placeholder, searchPlaceholder, emptyMessage, hint, disabled}: SearchableSelectFieldProps) {
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const matches = useMemo(() => options.filter(item => item.toLowerCase().includes(query.trim().toLowerCase())).slice(0,100), [query, options]);
   return <div className="field"><span>{label}</span>
-    <Popover open={open} onOpenChange={next => {setOpen(next); if (!next) setQuery("");}} side="bottom" align="start" motionPreset="none">
-      <PopoverTrigger><Button variant="outline" type="button" aria-label={label} disabled={disabled || !options.length}>{value || placeholder}</Button></PopoverTrigger>
-      <PopoverContent className="screen-picker"><Input autoFocus aria-label={"Search " + label} placeholder={searchPlaceholder ?? "Search…"} value={query} onChange={setQuery}/>
-        <div className="screen-option-list">{matches.map(item => <Button key={item} type="button" variant="ghost" aria-pressed={value === item} onClick={() => {onChange(item); setOpen(false); setQuery("");}}>{item}</Button>)}
-          {!matches.length && <small>{emptyMessage ?? "No matches"}</small>}</div>
-      </PopoverContent>
-    </Popover>{hint && <small>{hint}</small>}</div>;
+    <Combobox value={value} onValueChange={onChange} disabled={disabled || !options.length}
+      query={query} onQueryChange={setQuery}>
+      <ComboboxTrigger><ComboboxInput aria-label={label} placeholder={searchPlaceholder ?? (value || placeholder)}/></ComboboxTrigger>
+      <ComboboxContent><ComboboxList ariaLabel={label}>{matches.map(item => <ComboboxItem key={item} value={item}>{item}</ComboboxItem>)}</ComboboxList>
+        <ComboboxEmpty>{emptyMessage ?? "No matches"}</ComboboxEmpty>
+      </ComboboxContent>
+    </Combobox>{hint && <small>{hint}</small>}</div>;
 }

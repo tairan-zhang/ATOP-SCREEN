@@ -1,42 +1,44 @@
-setup_cpp_environment <- function() {
-    if (!requireNamespace("Rcpp", quietly = TRUE)) {
-        stop("The bundled Rcpp package is required by the C++ permutation engine")
-    }
-    invisible(TRUE)
+cpp_exports <- list(
+    calculate_observed_scores_cpp = function(diff_scores, gene_labels, unique_genes, min_sgrna_threshold = 3L) {},
+    perform_cpp_permutation_test = function(
+        diff_scores, gene_labels, unique_genes, n_permutations = 1000L,
+        min_sgrna_threshold = 3L, seed = 42L, show_progress = TRUE,
+        n_threads = 0L, permutation_offset = 0L
+    ) {},
+    calculate_ncs_cpp = function(lfc, delta0, delta1, delta2) {}
+)
+
+cpp_engine_ready <- function() {
+    target <- environment(initialize_cpp_engine)
+    all(vapply(names(cpp_exports), function(name) {
+        exists(name, mode = "function", envir = target, inherits = FALSE)
+    }, logical(1)))
 }
 
-compile_cpp_engine <- function() {
-    cpp_file <- "src/cpp_permutation_engine.cpp"
-    if (!file.exists(cpp_file)) {
-        stop("C++ source file not found: ", cpp_file)
-    }
-
-    cat("Compiling C++ Permutation Engine...\n")
-    cache_dir <- file.path(
-        tryCatch(
-            tools::R_user_dir("ATOP-SCREEN", which = "cache"),
-            error = function(e) file.path(tempdir(), "ATOP-SCREEN")
-        ),
-        "cpp-engine-2026-07-20-o3"
-    )
-    dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
-
+compile_cpp_source <- function(source_path, target, cache_dir, rebuild = FALSE,
+                               show_output = FALSE, extra_makevars = character()) {
     r_command <- file.path(
         R.home("bin"),
         if (.Platform$OS.type == "windows") "R.exe" else "R"
     )
-    base_flags <- tryCatch(
-        system2(r_command, c("CMD", "config", "CXX17FLAGS"), stdout = TRUE, stderr = FALSE),
+    configured <- tryCatch(
+        suppressWarnings(system2(r_command, c("CMD", "config", "CXX17FLAGS"),
+            stdout = TRUE, stderr = FALSE)),
         error = function(e) character()
     )
-    if (length(base_flags) > 0L && nzchar(paste(base_flags, collapse = " "))) {
+    base_flags <- configured[nzchar(configured) & !startsWith(configured, "WARNING:")]
+    makevars <- character()
+    old_makevars <- Sys.getenv("R_MAKEVARS_USER", unset = NA_character_)
+    custom_makevars <- !is.na(old_makevars) && nzchar(old_makevars) && file.exists(path.expand(old_makevars))
+    if (custom_makevars) {
+        makevars <- readLines(path.expand(old_makevars), warn = FALSE)
+    }
+    if (is.null(attr(configured, "status")) && length(base_flags)) {
+        makevars <- c(makevars, paste("CXX17FLAGS =", paste(base_flags, collapse = " "), "-O3 -DNDEBUG"))
+    }
+    makevars <- c(makevars, extra_makevars)
+    if (length(makevars)) {
         makevars_file <- tempfile("atop-cpp17-makevars-")
-        writeLines(
-            paste("CXX17FLAGS =", paste(base_flags, collapse = " "), "-O3 -DNDEBUG"),
-            makevars_file
-        )
-        old_makevars <- Sys.getenv("R_MAKEVARS_USER", unset = NA_character_)
-        Sys.setenv(R_MAKEVARS_USER = makevars_file)
         on.exit({
             if (is.na(old_makevars)) {
                 Sys.unsetenv("R_MAKEVARS_USER")
@@ -45,91 +47,69 @@ compile_cpp_engine <- function() {
             }
             unlink(makevars_file)
         }, add = TRUE)
+        writeLines(makevars, makevars_file)
+        Sys.setenv(R_MAKEVARS_USER = makevars_file)
     }
 
-    tryCatch(
-        {
-            suppressMessages(
-                Rcpp::sourceCpp(
-                    cpp_file,
-                    cacheDir = cache_dir,
-                    rebuild = FALSE,
-                    showOutput = FALSE,
-                    verbose = FALSE
-                )
-            )
-            if (!exists("perform_cpp_permutation_test", mode = "function")) {
-                stop("C++ function is unavailable after compilation")
-            }
-            cat("C++ Engine compiled successfully\n")
-            TRUE
-        },
-        error = function(e) {
-            cat("C++ Engine compilation failed:", conditionMessage(e), "\n")
-            FALSE
-        }
-    )
+    suppressMessages(Rcpp::sourceCpp(
+        source_path,
+        cacheDir = cache_dir,
+        rebuild = rebuild || custom_makevars,
+        showOutput = show_output,
+        env = target
+    ))
 }
 
-load_precompiled_cpp_engine <- function() {
+cpp_engine_path <- function(...) {
+    file.path(Sys.getenv("ATOP_ANALYSIS_ROOT", unset = getwd()), ...)
+}
+
+compile_cpp_engine <- function() {
+    cpp_file <- cpp_engine_path("src", "cpp_permutation_engine.cpp")
+    if (!file.exists(cpp_file)) {
+        stop("C++ source file not found: ", cpp_file)
+    }
+
+    cat("Compiling C++ Permutation Engine...\n")
+    cache_dir <- tempfile("atop-cpp-engine-")
+    compile_cpp_source(cpp_file, environment(initialize_cpp_engine), cache_dir)
+    if (!cpp_engine_ready()) stop("C++ functions are unavailable after compilation.")
+    cat("C++ Engine compiled successfully\n")
+    invisible(TRUE)
+}
+
+load_precompiled_cpp_engine <- function(
+    candidate = Sys.getenv("ATOP_CPP_ENGINE_LIBRARY", unset = ""),
+    target = environment(initialize_cpp_engine)
+) {
     library_name <- if (.Platform$OS.type == "windows") {
         "atop_permutation_engine.dll"
     } else {
         "atop_permutation_engine.so"
     }
-    candidates <- unique(c(
-        Sys.getenv("ATOP_CPP_ENGINE_LIBRARY", unset = ""),
-        file.path(getwd(), "lib", library_name)
-    ))
-    candidates <- candidates[nzchar(candidates) & file.exists(candidates)]
-    if (length(candidates) == 0L) {
-        return(FALSE)
+    if (!nzchar(candidate)) candidate <- cpp_engine_path("lib", library_name)
+    if (!file.exists(candidate)) {
+        stop("The precompiled C++ engine library was not found.", call. = FALSE)
     }
 
-    for (candidate in candidates) {
-        loaded <- tryCatch(
-            {
-                dll_info <- dyn.load(normalizePath(candidate, mustWork = TRUE))
-                calculate_function <- Rcpp:::sourceCppFunction(
-                    function(diff_scores, gene_labels, unique_genes, min_sgrna_threshold = 3L) {},
-                    FALSE,
-                    dll_info,
-                    "sourceCpp_1_calculate_observed_scores_cpp"
-                )
-                permutation_function <- Rcpp:::sourceCppFunction(
-                    function(
-                        diff_scores,
-                        gene_labels,
-                        unique_genes,
-                        n_permutations = 1000L,
-                        min_sgrna_threshold = 3L,
-                        seed = 42L,
-                        show_progress = TRUE,
-                        n_threads = 0L,
-                        permutation_offset = 0L
-                    ) {},
-                    FALSE,
-                    dll_info,
-                    "sourceCpp_1_perform_cpp_permutation_test"
-                )
-                target_environment <- environment(initialize_cpp_engine)
-                ncs_function <- Rcpp:::sourceCppFunction(
-                    function(lfc, delta0, delta1, delta2) {}, FALSE, dll_info,
-                    "sourceCpp_1_calculate_ncs_cpp"
-                )
-                assign("calculate_ncs_cpp", ncs_function, envir = target_environment)
-                assign("calculate_observed_scores_cpp", calculate_function, envir = target_environment)
-                assign("perform_cpp_permutation_test", permutation_function, envir = target_environment)
-                TRUE
-            },
-            error = function(e) FALSE
-        )
-        if (isTRUE(loaded)) {
-            cat("Precompiled C++ Engine loaded successfully\n")
-            return(TRUE)
-        }
+    dll_info <- NULL
+    loaded <- tryCatch({
+        path <- normalizePath(candidate, mustWork = TRUE)
+        already_loaded <- path %in% vapply(getLoadedDLLs(), `[[`, character(1), "path")
+        dll_info <- dyn.load(path)
+        exports <- lapply(names(cpp_exports), function(name) {
+            Rcpp:::sourceCppFunction(cpp_exports[[name]], FALSE, dll_info, paste0("sourceCpp_1_", name))
+        })
+        names(exports) <- names(cpp_exports)
+        list2env(exports, envir = target)
+        TRUE
+    }, error = identity)
+    if (isTRUE(loaded)) {
+        cat("Precompiled C++ Engine loaded successfully\n")
+        return(invisible(TRUE))
     }
-    FALSE
+    if (!is.null(dll_info) && !already_loaded) try(dyn.unload(path), silent = TRUE)
+    stop("Could not load the precompiled C++ engine: ", conditionMessage(loaded), call. = FALSE)
 }
 
 detect_system_config <- function() {
@@ -275,6 +255,7 @@ perform_cpp_permutation <- function(
         stop("n_permutations must be at least 1")
     }
 
+    if (!cpp_engine_ready()) initialize_cpp_engine()
     if (!is.null(progress_callback)) {
         progress_callback("Starting C++17 permutation engine")
         progress_callback("Preprocessing data")
@@ -330,20 +311,12 @@ perform_cpp_permutation <- function(
 }
 
 initialize_cpp_engine <- function() {
-    cat("Initializing C++ Engine...\n")
-    if (exists("perform_cpp_permutation_test", mode = "function")) {
-        cat("C++ Engine available, skipping compilation\n")
-        return(TRUE)
+    if (cpp_engine_ready()) return(invisible(TRUE))
+    if (!requireNamespace("Rcpp", quietly = TRUE)) {
+        stop("Rcpp is required by the C++ permutation engine.", call. = FALSE)
     }
-    if (!isTRUE(tryCatch(setup_cpp_environment(), error = function(e) FALSE))) {
-        return(FALSE)
-    }
-    if (isTRUE(load_precompiled_cpp_engine())) {
-        return(TRUE)
-    }
-    if (!identical(Sys.getenv("ATOP_ALLOW_CPP_COMPILE", unset = "0"), "1")) {
-        cat("Precompiled C++ Engine unavailable; runtime compilation is disabled\n")
-        return(FALSE)
-    }
+    loaded <- tryCatch(load_precompiled_cpp_engine(), error = identity)
+    if (isTRUE(loaded)) return(invisible(TRUE))
+    if (!identical(Sys.getenv("ATOP_ALLOW_CPP_COMPILE", unset = "0"), "1")) stop(loaded)
     compile_cpp_engine()
 }

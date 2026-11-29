@@ -35,4 +35,5 @@ config.local.*
 /packaging/runtime/macos-arm64/runtime/
 /packaging/runtime/macos-arm64/mageck/
 /packaging/runtime/macos-arm64/analysis/
+/packaging/runtime/macos-arm64/.atop-provision*
 /packaging/sources/r/

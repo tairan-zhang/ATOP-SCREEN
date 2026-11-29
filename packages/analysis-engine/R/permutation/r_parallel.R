@@ -4,9 +4,8 @@ perform_permutation <- function(
     gene_col,
     N_perm = 1000,
     n_cores = NULL,
-    use_data_table = TRUE,
     progress_callback = NULL,
-    min_sgrna_threshold = 3, seed = 42L) {
+    seed = 42L) {
 
     if (is.null(n_cores)) {
         n_cores <- min(parallel::detectCores() - 1, 8)
@@ -17,20 +16,16 @@ perform_permutation <- function(
         progress_callback(paste("Using", n_cores, "CPU cores for parallel calculation"))
     }
 
-
-    if (use_data_table) {
-        if (!inherits(sgrna_info_dt, "data.table")) {
-            sgrna_info_dt <- data.table::as.data.table(sgrna_info_dt)
-        }
-        if (!inherits(gene_summary_dt, "data.table")) {
-            gene_summary_dt <- data.table::as.data.table(gene_summary_dt)
-        }
-        data.table::setkeyv(sgrna_info_dt, gene_col)
+    if (!inherits(sgrna_info_dt, "data.table")) {
+        sgrna_info_dt <- data.table::as.data.table(sgrna_info_dt)
+    }
+    if (!inherits(gene_summary_dt, "data.table")) {
+        gene_summary_dt <- data.table::as.data.table(gene_summary_dt)
     }
 
-    unique_genes <- unique(gene_summary_dt[[gene_col]][!is.na(gene_summary_dt[[gene_col]])])
+    genes <- gene_summary_dt[[gene_col]]
+    unique_genes <- unique(genes[!is.na(genes)])
     n_genes <- length(unique_genes)
-
     if (n_genes == 0) {
         if (!is.null(progress_callback)) {
             progress_callback("No valid genes for permutation test")
@@ -41,42 +36,30 @@ perform_permutation <- function(
         ))
     }
 
+    guides <- sgrna_info_dt[, c(gene_col, "diff_score"), with = FALSE]
+    data.table::setnames(guides, gene_col, "gene")
+    guides <- guides[!is.na(diff_score)]
+    data.table::setkey(guides, gene)
+    run_batch <- make_permutation_batch(
+        guides, genes, unique_genes, gene_summary_dt$GenePositiveScore, gene_summary_dt$GeneNegativeScore,
+        atop_top_n$score
+    )
 
-    cl <- NULL
+    cluster <- NULL
+    worker_binding <- ".atop_permutation_batch"
     if (n_cores > 1) {
         if (!is.null(progress_callback)) {
             progress_callback("Setting up parallel calculation environment...")
         }
-
-
-        data_size_mb <- object.size(sgrna_info_dt) / 1024^2
-        estimated_need_gb <- max(0.5, min(8, data_size_mb * n_cores / 500))
-
-
-        if (n_genes > 10000) {
-            if (!is.null(progress_callback)) {
-                progress_callback("Large dataset detected: Enabling ultra-lightweight parallel mode")
-            }
-
-            cl <- parallel::makeCluster(n_cores)
-            on.exit(parallel::stopCluster(cl), add = TRUE)
-
-
-            parallel::clusterEvalQ(cl, {
-                library(data.table)
-            })
-        } else {
-
-            cl <- parallel::makeCluster(n_cores)
-            on.exit(parallel::stopCluster(cl), add = TRUE)
-
-
-            parallel::clusterEvalQ(cl, {
-                library(data.table)
-            })
+        cluster <- parallel::makeCluster(n_cores)
+        on.exit(parallel::stopCluster(cluster), add = TRUE)
+        register_batch <- function(name, batch) {
+            assign(name, batch, envir = .GlobalEnv)
+            invisible(NULL)
         }
+        environment(register_batch) <- baseenv()
+        parallel::clusterCall(cluster, register_batch, worker_binding, run_batch)
     }
-
 
     if (n_genes > 15000) {
         batch_size <- min(25, N_perm)
@@ -91,423 +74,91 @@ perform_permutation <- function(
         progress_callback(paste("Using batch size:", batch_size, "- Total", n_batches, "batches"))
     }
 
-
-    perm_pos_matrix <- matrix(NA_real_,
-        nrow = n_genes, ncol = N_perm,
-        dimnames = list(unique_genes, NULL)
-    )
-    perm_neg_matrix <- matrix(NA_real_,
-        nrow = n_genes, ncol = N_perm,
-        dimnames = list(unique_genes, NULL)
-    )
-
-
     global_tracker <- NULL
     if (!is.null(progress_callback)) {
-        progress_callback(paste("Initializing permutation matrix -", n_genes, "genes ×", N_perm, "permutations"))
+        progress_callback(paste("Counting directional extremes for", n_genes, "genes across", N_perm, "permutations."))
         global_tracker <- create_global_permutation_tracker(
             total_permutations = N_perm,
             progress_callback = progress_callback
         )
-
         global_tracker(0, "Preparing to start permutation test...", force_update = TRUE)
     }
 
-    if (use_data_table) {
+    totals <- NULL
+    for (batch_idx in seq_len(n_batches)) {
+        first <- (batch_idx - 1) * batch_size + 1
+        last <- min(batch_idx * batch_size, N_perm)
+        indices <- seq.int(first, last)
+        seeds <- (as.double(seed) + indices - 1) %% 2147483648
 
-        gene_sgrna_dt <- sgrna_info_dt[, c(gene_col, "diff_score"), with = FALSE]
-        data.table::setnames(gene_sgrna_dt, gene_col, "gene")
-        gene_sgrna_dt <- gene_sgrna_dt[!is.na(diff_score)]
-
-        for (batch_idx in 1:n_batches) {
-            start_perm <- (batch_idx - 1) * batch_size + 1
-            end_perm <- min(batch_idx * batch_size, N_perm)
-            current_batch_size <- end_perm - start_perm + 1
-            seeds <- (as.double(seed) + seq.int(start_perm, end_perm) - 1) %% 2147483648
-
-
-            if (n_cores > 1) {
-                gene_data <- gene_sgrna_dt$gene
-                score_data <- gene_sgrna_dt$diff_score
-                unique_genes_vec <- unique_genes
-
-                if (n_genes > 10000) {
-
-
-                    parallel::clusterExport(cl, c("gene_data", "score_data", "unique_genes_vec"),
-                        envir = environment()
-                    )
-
-                    batch_results <- parallel::parLapply(cl, seeds, function(iteration_seed) {
-                    set.seed(iteration_seed, kind = "Mersenne-Twister", sample.kind = "Rejection")
-
-                        shuffled_genes <- sample(gene_data)
-
-                        temp_dt <- data.table::data.table(
-                            gene = gene_data,
-                            diff_score = score_data,
-                            shuffled_gene = shuffled_genes
-                        )
-                        data.table::setkey(temp_dt, shuffled_gene)
-
-
-                        pos_scores_dt <- temp_dt[,
-                            {
-                                n_sgrnas <- .N
-                                n_sgrnas <- .N
-                                k <- ceiling(2 * n_sgrnas / 3)
-                                .(pos_score = mean(head(sort(diff_score, decreasing = TRUE), k), na.rm = TRUE))
-                            },
-                            by = shuffled_gene
-                        ][shuffled_gene %in% unique_genes_vec]
-
-                        neg_scores_dt <- temp_dt[,
-                            {
-                                n_sgrnas <- .N
-                                n_sgrnas <- .N
-                                k <- ceiling(2 * n_sgrnas / 3)
-                                .(neg_score = mean(head(sort(diff_score, decreasing = FALSE), k), na.rm = TRUE))
-                            },
-                            by = shuffled_gene
-                        ][shuffled_gene %in% unique_genes_vec]
-
-                        pos_scores <- pos_scores_dt$pos_score
-                        names(pos_scores) <- pos_scores_dt$shuffled_gene
-
-                        neg_scores <- neg_scores_dt$neg_score
-                        names(neg_scores) <- neg_scores_dt$shuffled_gene
-
-                        list(pos_scores = pos_scores, neg_scores = neg_scores)
-                    })
-                } else {
-
-
-                    parallel::clusterExport(cl, c("gene_data", "score_data", "unique_genes_vec"),
-                        envir = environment()
-                    )
-
-                    batch_results <- parallel::parLapply(cl, seeds, function(iteration_seed) {
-                    set.seed(iteration_seed, kind = "Mersenne-Twister", sample.kind = "Rejection")
-                        shuffled_genes <- sample(gene_data)
-
-                        temp_dt <- data.table::data.table(
-                            gene = gene_data,
-                            diff_score = score_data,
-                            shuffled_gene = shuffled_genes
-                        )
-                        data.table::setkey(temp_dt, shuffled_gene)
-
-
-                        pos_scores_dt <- temp_dt[,
-                            {
-                                n_sgrnas <- .N
-                                n_sgrnas <- .N
-                                k <- ceiling(2 * n_sgrnas / 3)
-                                .(pos_score = mean(head(sort(diff_score, decreasing = TRUE), k), na.rm = TRUE))
-                            },
-                            by = shuffled_gene
-                        ][shuffled_gene %in% unique_genes_vec]
-
-                        neg_scores_dt <- temp_dt[,
-                            {
-                                n_sgrnas <- .N
-                                n_sgrnas <- .N
-                                k <- ceiling(2 * n_sgrnas / 3)
-                                .(neg_score = mean(head(sort(diff_score, decreasing = FALSE), k), na.rm = TRUE))
-                            },
-                            by = shuffled_gene
-                        ][shuffled_gene %in% unique_genes_vec]
-
-                        pos_scores <- pos_scores_dt$pos_score
-                        names(pos_scores) <- pos_scores_dt$shuffled_gene
-
-                        neg_scores <- neg_scores_dt$neg_score
-                        names(neg_scores) <- neg_scores_dt$shuffled_gene
-
-                        list(pos_scores = pos_scores, neg_scores = neg_scores)
-                    })
-                }
-            } else {
-                batch_results <- lapply(seeds, function(iteration_seed) {
-                    set.seed(iteration_seed, kind = "Mersenne-Twister", sample.kind = "Rejection")
-                    perform_single_permutation_dt(gene_sgrna_dt, unique_genes)
-                })
-            }
-
-
-            for (i in 1:current_batch_size) {
-                perm_idx <- start_perm + i - 1
-                result <- batch_results[[i]]
-                if (!is.null(result$pos_scores)) {
-                    common_genes <- intersect(rownames(perm_pos_matrix), names(result$pos_scores))
-                    if (length(common_genes) > 0) {
-                        perm_pos_matrix[common_genes, perm_idx] <- result$pos_scores[common_genes]
-                    }
-                }
-                if (!is.null(result$neg_scores)) {
-                    common_genes <- intersect(rownames(perm_neg_matrix), names(result$neg_scores))
-                    if (length(common_genes) > 0) {
-                        perm_neg_matrix[common_genes, perm_idx] <- result$neg_scores[common_genes]
-                    }
-                }
-
-
-                if (!is.null(global_tracker)) {
-                    global_tracker(1)
-                }
-            }
+        partials <- if (is.null(cluster)) {
+            list(run_batch(seeds))
+        } else {
+            groups <- parallel::splitIndices(length(seeds), min(length(seeds), length(cluster)))
+            chunks <- lapply(groups, function(indices) seeds[indices])
+            parallel::clusterApply(cluster, chunks, worker_binding)
         }
-    } else {
 
-        for (batch_idx in 1:n_batches) {
-            start_perm <- (batch_idx - 1) * batch_size + 1
-            end_perm <- min(batch_idx * batch_size, N_perm)
-            current_batch_size <- end_perm - start_perm + 1
-            seeds <- (as.double(seed) + seq.int(start_perm, end_perm) - 1) %% 2147483648
-
-
-            if (n_cores > 1) {
-                gene_data <- sgrna_info_dt[[gene_col]]
-                score_data <- sgrna_info_dt$diff_score
-                gene_col_name <- gene_col
-
-                if (n_genes > 10000) {
-
-                    parallel::clusterExport(cl, c("gene_data", "score_data", "gene_col_name"),
-                        envir = environment()
-                    )
-
-
-                    parallel::clusterEvalQ(cl, {
-                        library(dplyr)
-                    })
-
-                    batch_results <- parallel::parLapply(cl, seeds, function(iteration_seed) {
-                    set.seed(iteration_seed, kind = "Mersenne-Twister", sample.kind = "Rejection")
-                        shuffled_genes <- sample(gene_data)
-
-                        temp_df <- data.frame(
-                            gene = gene_data,
-                            diff_score = score_data,
-                            shuffled_gene = shuffled_genes,
-                            stringsAsFactors = FALSE
-                        )
-
-                        perm_pos_iter <- temp_df %>%
-                            dplyr::group_by(shuffled_gene) %>%
-                            dplyr::filter(dplyr::n() >= 1) %>%
-                            dplyr::arrange(dplyr::desc(diff_score)) %>%
-                            dplyr::mutate(
-                                n_sgrnas = dplyr::n(),
-                                k = ceiling(2 * n_sgrnas / 3)
-                            ) %>%
-                            dplyr::slice_head(n = k[1]) %>%
-                            dplyr::summarise(GPS = mean(diff_score, na.rm = TRUE), .groups = "drop") %>%
-                            dplyr::rename(PermGene = shuffled_gene)
-
-                        perm_neg_iter <- temp_df %>%
-                            dplyr::group_by(shuffled_gene) %>%
-                            dplyr::filter(dplyr::n() >= 1) %>%
-                            dplyr::arrange(diff_score) %>%
-                            dplyr::mutate(
-                                n_sgrnas = dplyr::n(),
-                                k = ceiling(2 * n_sgrnas / 3)
-                            ) %>%
-                            dplyr::slice_head(n = k[1]) %>%
-                            dplyr::summarise(GNS = mean(diff_score, na.rm = TRUE), .groups = "drop") %>%
-                            dplyr::rename(PermGene = shuffled_gene)
-
-                        list(pos_scores = perm_pos_iter, neg_scores = perm_neg_iter)
-                    })
-                } else {
-
-
-                    parallel::clusterExport(cl, c("gene_data", "score_data", "gene_col_name"),
-                        envir = environment()
-                    )
-
-
-                    parallel::clusterEvalQ(cl, {
-                        library(dplyr)
-                    })
-
-                    batch_results <- parallel::parLapply(cl, seeds, function(iteration_seed) {
-                    set.seed(iteration_seed, kind = "Mersenne-Twister", sample.kind = "Rejection")
-                        shuffled_genes <- sample(gene_data)
-
-                        temp_df <- data.frame(
-                            gene = gene_data,
-                            diff_score = score_data,
-                            shuffled_gene = shuffled_genes,
-                            stringsAsFactors = FALSE
-                        )
-
-                        perm_pos_iter <- temp_df %>%
-                            dplyr::group_by(shuffled_gene) %>%
-                            dplyr::filter(dplyr::n() >= 1) %>%
-                            dplyr::arrange(dplyr::desc(diff_score)) %>%
-                            dplyr::mutate(
-                                n_sgrnas = dplyr::n(),
-                                k = ceiling(2 * n_sgrnas / 3)
-                            ) %>%
-                            dplyr::slice_head(n = k[1]) %>%
-                            dplyr::summarise(GPS = mean(diff_score, na.rm = TRUE), .groups = "drop") %>%
-                            dplyr::rename(PermGene = shuffled_gene)
-
-                        perm_neg_iter <- temp_df %>%
-                            dplyr::group_by(shuffled_gene) %>%
-                            dplyr::filter(dplyr::n() >= 1) %>%
-                            dplyr::arrange(diff_score) %>%
-                            dplyr::mutate(
-                                n_sgrnas = dplyr::n(),
-                                k = ceiling(2 * n_sgrnas / 3)
-                            ) %>%
-                            dplyr::slice_head(n = k[1]) %>%
-                            dplyr::summarise(GNS = mean(diff_score, na.rm = TRUE), .groups = "drop") %>%
-                            dplyr::rename(PermGene = shuffled_gene)
-
-                        list(pos_scores = perm_pos_iter, neg_scores = perm_neg_iter)
-                    })
-                }
-            } else {
-                batch_results <- lapply(seeds, function(iteration_seed) {
-                    set.seed(iteration_seed, kind = "Mersenne-Twister", sample.kind = "Rejection")
-                    perform_single_permutation_dplyr(sgrna_info_dt, gene_col)
-                })
-            }
-
-
-            for (i in 1:current_batch_size) {
-                perm_idx <- start_perm + i - 1
-                result <- batch_results[[i]]
-                if (!is.null(result$pos_scores)) {
-                    common_genes <- intersect(rownames(perm_pos_matrix), result$pos_scores$PermGene)
-                    if (length(common_genes) > 0) {
-                        perm_pos_matrix[common_genes, perm_idx] <- result$pos_scores$GPS[match(common_genes, result$pos_scores$PermGene)]
-                    }
-                }
-                if (!is.null(result$neg_scores)) {
-                    common_genes <- intersect(rownames(perm_neg_matrix), result$neg_scores$PermGene)
-                    if (length(common_genes) > 0) {
-                        perm_neg_matrix[common_genes, perm_idx] <- result$neg_scores$GNS[match(common_genes, result$neg_scores$PermGene)]
-                    }
-                }
-
-
-                if (!is.null(global_tracker)) {
-                    global_tracker(1)
-                }
-            }
+        for (counts in partials) {
+            totals <- if (is.null(totals)) counts else Map(`+`, totals, counts)
         }
+        if (!is.null(global_tracker)) global_tracker(length(seeds))
     }
 
-
-
-    if (!is.null(progress_callback)) {
-        progress_callback("Starting p-value calculation...")
-        if (!is.null(global_tracker)) {
-            global_tracker(0, "Calculating p-values...", force_update = TRUE)
-        }
+    if (!is.null(global_tracker)) {
+        global_tracker(0, "Calculating p-values...", force_update = TRUE)
     }
 
-
-    P_positive <- rep(NA_real_, nrow(gene_summary_dt))
-    P_negative <- rep(NA_real_, nrow(gene_summary_dt))
-
-    for (i in 1:nrow(gene_summary_dt)) {
-        cur_gene <- gene_summary_dt[[gene_col]][i]
-        if (is.na(cur_gene) || !cur_gene %in% unique_genes) next
-
-        obs_pos_score <- gene_summary_dt$GenePositiveScore[i]
-        obs_neg_score <- gene_summary_dt$GeneNegativeScore[i]
-
-        if (!is.na(obs_pos_score)) {
-            null_pos <- perm_pos_matrix[cur_gene, ]
-            valid_perms <- sum(!is.na(null_pos))
-            if (valid_perms > 0) {
-                P_positive[i] <- (sum(null_pos >= obs_pos_score, na.rm = TRUE) + 1) / (valid_perms + 1)
-            }
-        }
-
-        if (!is.na(obs_neg_score)) {
-            null_neg <- perm_neg_matrix[cur_gene, ]
-            valid_perms <- sum(!is.na(null_neg))
-            if (valid_perms > 0) {
-                P_negative[i] <- (sum(null_neg <= obs_neg_score, na.rm = TRUE) + 1) / (valid_perms + 1)
-            }
-        }
+    p_values <- function(extremes, valid) {
+        reported <- valid > 0
+        p <- rep(NA_real_, length(valid))
+        p[reported] <- (extremes[reported] + 1) / (valid[reported] + 1)
+        p
     }
-
-    return(list(P_positive = P_positive, P_negative = P_negative, engine = "R parallel", seed = seed))
+    list(
+        P_positive = p_values(totals$positive_extremes, totals$positive_valid),
+        P_negative = p_values(totals$negative_extremes, totals$negative_valid),
+        engine = "R parallel", seed = seed
+    )
 }
 
+make_permutation_batch <- function(guides, genes, unique_genes, observed_positive, observed_negative, score_top_n) {
+    # Force the data so worker serialization never follows promises into the caller.
+    force(guides)
+    force(genes)
+    force(unique_genes)
+    force(score_top_n)
+    has_positive <- !is.na(observed_positive)
+    has_negative <- !is.na(observed_negative)
 
-perform_single_permutation_dt <- function(gene_sgrna_dt, unique_genes) {
+    function(seeds) {
+        positive_extremes <- negative_extremes <- numeric(length(genes))
+        positive_valid <- negative_valid <- numeric(length(genes))
+        for (seed in seeds) {
+            set.seed(seed, kind = "Mersenne-Twister", sample.kind = "Rejection")
+            permuted <- data.table::copy(guides)
+            permuted[, shuffled_gene := sample(gene)]
+            data.table::setkey(permuted, shuffled_gene)
+            scores <- permuted[, as.list(score_top_n(diff_score)), by = shuffled_gene]
+            scores <- scores[shuffled_gene %in% unique_genes]
 
-    shuffled_genes <- sample(gene_sgrna_dt$gene)
+            # Match summary rows so repeated genes can have distinct observed scores.
+            positions <- match(genes, scores$shuffled_gene)
+            null_positive <- scores$positive[positions]
+            null_negative <- scores$negative[positions]
+            valid_positive <- !is.na(null_positive) & has_positive
+            valid_negative <- !is.na(null_negative) & has_negative
+            positive_valid <- positive_valid + valid_positive
+            negative_valid <- negative_valid + valid_negative
+            positive_extremes <- positive_extremes + (valid_positive & null_positive >= observed_positive)
+            negative_extremes <- negative_extremes + (valid_negative & null_negative <= observed_negative)
+        }
 
-
-    perm_dt <- data.table::copy(gene_sgrna_dt)
-    perm_dt[, shuffled_gene := shuffled_genes]
-    data.table::setkey(perm_dt, shuffled_gene)
-
-
-    pos_scores_dt <- perm_dt[,
-        {
-            n_sgrnas <- .N
-            k <- ceiling(2 * n_sgrnas / 3)
-            .(pos_score = mean(head(sort(diff_score, decreasing = TRUE), k), na.rm = TRUE))
-        },
-        by = shuffled_gene
-    ][shuffled_gene %in% unique_genes]
-
-    neg_scores_dt <- perm_dt[,
-        {
-            n_sgrnas <- .N
-            k <- ceiling(2 * n_sgrnas / 3)
-            .(neg_score = mean(head(sort(diff_score, decreasing = FALSE), k), na.rm = TRUE))
-        },
-        by = shuffled_gene
-    ][shuffled_gene %in% unique_genes]
-
-
-    pos_scores <- pos_scores_dt$pos_score
-    names(pos_scores) <- pos_scores_dt$shuffled_gene
-
-    neg_scores <- neg_scores_dt$neg_score
-    names(neg_scores) <- neg_scores_dt$shuffled_gene
-
-    return(list(pos_scores = pos_scores, neg_scores = neg_scores))
+        list(
+            positive_extremes = positive_extremes, negative_extremes = negative_extremes,
+            positive_valid = positive_valid, negative_valid = negative_valid
+        )
+    }
 }
-
-
-perform_single_permutation_dplyr <- function(sgrna_info_df, gene_col) {
-    perm_sgrna_data <- sgrna_info_df %>%
-        mutate(shuffled_Gene_col_values = sample(.data[[gene_col]]))
-
-    perm_pos_iter <- perm_sgrna_data %>%
-        group_by(shuffled_Gene_col_values) %>%
-        filter(n() >= 1) %>%
-        arrange(desc(diff_score)) %>%
-        mutate(
-            n_sgrnas = n(),
-            k = ceiling(2 * n_sgrnas / 3)
-        ) %>%
-        slice_head(n = k[1]) %>%
-        summarise(GPS = mean(diff_score, na.rm = TRUE), .groups = "drop") %>%
-        rename(PermGene = shuffled_Gene_col_values)
-
-    perm_neg_iter <- perm_sgrna_data %>%
-        group_by(shuffled_Gene_col_values) %>%
-        filter(n() >= 1) %>%
-        arrange(diff_score) %>%
-        mutate(
-            n_sgrnas = n(),
-            k = ceiling(2 * n_sgrnas / 3)
-        ) %>%
-        slice_head(n = k[1]) %>%
-        summarise(GNS = mean(diff_score, na.rm = TRUE), .groups = "drop") %>%
-        rename(PermGene = shuffled_Gene_col_values)
-
-    return(list(pos_scores = perm_pos_iter, neg_scores = perm_neg_iter))
-}
+# The callback carries inputs and code, with no references to the R worker domain.
+environment(make_permutation_batch) <- baseenv()

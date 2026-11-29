@@ -18,7 +18,7 @@ ENV R_LIBS=/opt/atop/library ATOP_ANALYSIS_ROOT=/opt/atop/packages/analysis-engi
 COPY renv.lock .
 COPY renv/cellar/ renv/cellar/
 COPY packaging/sources packaging/sources
-COPY scripts/restore-r-runtime.R scripts/restore-r-runtime.R
+COPY scripts/restore-r-runtime.R scripts/runtime-package-set.R scripts/
 ARG ATOP_BUILD_JOBS=2
 RUN MAKEFLAGS=-j2 ATOP_BUILD_JOBS="$ATOP_BUILD_JOBS" Rscript --vanilla scripts/restore-r-runtime.R --library=/opt/atop/library
 RUN mkdir -p /opt/atop/mageck/src /opt/atop/mageck/bin && \
@@ -32,6 +32,4 @@ RUN mkdir -p /opt/atop/mageck/src /opt/atop/mageck/bin && \
 COPY packages/analysis-engine packages/analysis-engine
 COPY scripts/build-macos-cpp-engine.R scripts/build-macos-cpp-engine.R
 RUN Rscript --vanilla scripts/build-macos-cpp-engine.R --output=/opt/atop/lib/atop_permutation_engine.so
-COPY scripts/check-worker-designs.py scripts/check-worker-designs.py
-RUN python3 scripts/check-worker-designs.py
 ENTRYPOINT ["Rscript","--vanilla","/opt/atop/packages/analysis-engine/inst/worker/analysis_worker.R"]

@@ -7,10 +7,6 @@ export function fileExtension(filePath: string) {
   return dot >= 0 ? filePath.slice(dot).toLowerCase() : "";
 }
 
-export function splitColumns(value: string) {
-  return value.split(",").map((entry) => entry.trim()).filter(Boolean);
-}
-
 export function formatValue(value: unknown) {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "number") {

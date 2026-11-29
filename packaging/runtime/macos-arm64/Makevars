@@ -1,0 +1,2 @@
+# Resolve the R API from the running process without a dependency on system R.
+LIBR =

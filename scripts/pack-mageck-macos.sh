@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from the source root with conda and conda-pack 0.8.1 available.
+# Run from the source root with Python 3, conda and conda-pack 0.8.1 available.
 set -euo pipefail
 [[ "$(uname -s)-$(uname -m)" == Darwin-arm64 ]]
 [[ "$(conda-pack --version)" == *0.8.1 ]]
@@ -10,11 +10,12 @@ if [[ -e "$target" ]]; then
 fi
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
-conda create --yes --prefix "$staging/env" --file packaging/locks/mageck-osx-arm64.txt
+lock=$(python3 -c 'import json; print(json.load(open("packaging/runtime-manifest.json"))["mageck"]["condaLock"])')
+conda create --yes --prefix "$staging/env" --file "$lock"
 conda-pack --prefix "$staging/env" --output "$staging/runtime.tar" --format tar
 mkdir "$staging/bundle"
 tar -xf "$staging/runtime.tar" -C "$staging/bundle"
 cp packaging/sources/MAGeCK-LICENSE "$staging/bundle/"
-[[ "$("$staging/bundle/bin/python" -IB "$staging/bundle/bin/mageck" --version)" == 0.5.9.5 ]]
+python3 -B scripts/mageck_runtime.py "$staging/bundle"
 mkdir -p "$(dirname "$target")"
 mv "$staging/bundle" "$target"

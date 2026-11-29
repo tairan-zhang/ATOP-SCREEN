@@ -1,9 +1,11 @@
-import { useRef } from "react";
-import { Button } from "@atop/ui";
-import { AnimatedSidebar, AnimatedSidebarHeader, AnimatedSidebarContent, AnimatedSidebarGroup, AnimatedSidebarGroupLabel } from "@atop/ui/motion/animated-sidebar";
-import type { ProcessResult, GseaResult } from "@atop-screen/ipc-contracts";
-import type { PlotSection, Project, View } from "../types/atop";
-import { WorkspaceResizeHandle } from "../workspace-resize";
+import { Button } from "../../vendor/beui/components/motion/button/base";
+import {
+  AnimatedSidebar, AnimatedSidebarContent, AnimatedSidebarFooter, AnimatedSidebarGroup,
+  AnimatedSidebarGroupLabel, AnimatedSidebarHeader, AnimatedSidebarMenu,
+  AnimatedSidebarMenuButton, AnimatedSidebarMenuItem,
+} from "../../vendor/beui/components/motion/animated-sidebar";
+import type { GseaResult, ProcessResult, Project, View } from "@atop-screen/ipc-contracts";
+import type { PlotSection } from "../domain/analysis-settings";
 import { Icon } from "./Icon";
 
 type ModuleLink = { id: string; label: string; icon: string; view: View; plotSection?: PlotSection; requiresAnalysis?: boolean; requiresGsea?: boolean };
@@ -26,41 +28,56 @@ const modules: { id: string; label: string; icon: string; children: ModuleLink[]
 
 type Props = {
   project: Project; view: View; plotSection: PlotSection; analysis: ProcessResult | null; gsea: GseaResult | null;
-  onCreateProject: () => void; onNewAnalysis: () => void; onOpenLibrary: () => void;
-  onNavigate: (view: View) => void; onPlotSection: (section: PlotSection) => void;
+  onCreateProject: (trigger: HTMLButtonElement) => void;
+  onNewAnalysis: () => void;
+  onOpenLibrary: (trigger: HTMLButtonElement) => void;
+  onNavigate: (view: View, section?: PlotSection) => void;
   onOpenAnalysis: (id: string) => void; onOpenGsea: (id: string, runId: string) => void;
-  onWidth: (width: number) => void; open: boolean;
+  open: boolean;
 };
 
 export function Sidebar(props: Props) {
-  const sidebar = useRef<HTMLElement>(null);
-  return <AnimatedSidebar ref={sidebar} id="workspace-project-sidebar" collapsible="offcanvas"
+  return <AnimatedSidebar id="workspace-project-sidebar" variant="sidebar" collapsible="offcanvas"
     ariaLabel="Project navigation" panelClassName="workspace-sidebar" inert={!props.open}>
-    <AnimatedSidebarHeader className="workspace-sidebar-header">
-      <div className="sidebar-brand"><div className="brand-mode-switch"><img src={import.meta.env.BASE_URL + "brand/atop-glass.png"} alt=""/> ATOP <span className="muted">/ SCREEN</span></div></div>
-      <Button className="product-page-nav" variant="ghost" aria-pressed={props.view === "home"} onClick={() => props.onNavigate("home")}><Icon name="home" />Home</Button>
-      <Button className="new-session-button" variant="ghost" onClick={props.onNewAnalysis}><Icon name="newAnalysis"/>New analysis</Button>
-      <div className="sidebar-toolbar"><Button variant="ghost" size="icon" aria-label="Choose project folder" title="Choose project folder" onClick={props.onCreateProject}><Icon name="plus"/></Button>
-        <Button variant="ghost" size="icon" aria-label="Manage projects" title="Manage projects" onClick={props.onOpenLibrary}><Icon name="folder"/></Button></div>
+    <AnimatedSidebarHeader>
+      <div className="sidebar-brand"><img src={import.meta.env.BASE_URL + "brand/atop-glass.png"} alt=""/> ATOP SCREEN</div>
+      <AnimatedSidebarMenu>
+        <AnimatedSidebarMenuItem><AnimatedSidebarMenuButton icon={<Icon name="home"/>} isActive={props.view === "home"} onSelect={() => props.onNavigate("home")}>Home</AnimatedSidebarMenuButton></AnimatedSidebarMenuItem>
+        <AnimatedSidebarMenuItem><AnimatedSidebarMenuButton icon={<Icon name="newAnalysis"/>} onSelect={props.onNewAnalysis}>New analysis</AnimatedSidebarMenuButton></AnimatedSidebarMenuItem>
+      </AnimatedSidebarMenu>
+      <div className="sidebar-toolbar"><Button variant="ghost" size="icon" aria-label="Choose project folder" title="Choose project folder" onClick={event => props.onCreateProject(event.currentTarget)}><Icon name="plus"/></Button>
+        <Button variant="ghost" size="icon" aria-label="Manage projects" title="Manage projects" onClick={event => props.onOpenLibrary(event.currentTarget)}><Icon name="folder"/></Button></div>
     </AnimatedSidebarHeader>
     <AnimatedSidebarContent className="workspace-session-list">
       {modules.map(group => <AnimatedSidebarGroup key={group.id}>
         <AnimatedSidebarGroupLabel>{group.label}</AnimatedSidebarGroupLabel>
-        {group.children.map(item => <Button key={item.id} variant="ghost" className="product-page-nav"
-          disabled={Boolean(item.requiresAnalysis && !props.analysis || item.requiresGsea && !props.gsea)}
-          aria-pressed={props.view === item.view && (!item.plotSection || props.plotSection === item.plotSection)}
-          onClick={() => { if (item.plotSection) props.onPlotSection(item.plotSection); props.onNavigate(item.view); }}>
-          <Icon name={item.icon}/>{item.label}</Button>)}
+        <AnimatedSidebarMenu>
+          {group.children.map(item => <AnimatedSidebarMenuItem key={item.id}>
+            <AnimatedSidebarMenuButton icon={<Icon name={item.icon}/>}
+              disabled={Boolean(item.requiresAnalysis && !props.analysis || item.requiresGsea && !props.gsea)}
+              isActive={props.view === item.view && (!item.plotSection || props.plotSection === item.plotSection)}
+              onSelect={() => props.onNavigate(item.view, item.plotSection)}>
+              {item.label}
+            </AnimatedSidebarMenuButton>
+          </AnimatedSidebarMenuItem>)}
+        </AnimatedSidebarMenu>
       </AnimatedSidebarGroup>)}
-      {Boolean(props.project.analyses?.length) && <AnimatedSidebarGroup><AnimatedSidebarGroupLabel>{props.project.name}</AnimatedSidebarGroupLabel>
-        {props.project.analyses?.map(item => <div key={item.id}>
-          <Button variant="ghost" className="product-page-nav" onClick={() => props.onOpenAnalysis(item.id)}><Icon name="flask"/>{item.name}</Button>
-          {item.gseaRuns.map(run => <Button key={run.id} variant="ghost" className="product-page-nav nested" onClick={() => props.onOpenGsea(item.id, run.id)}><Icon name="bar"/>{run.name}</Button>)}
-        </div>)}
+      {Boolean(props.project.analyses?.length) && <AnimatedSidebarGroup>
+        <AnimatedSidebarGroupLabel>{props.project.name}</AnimatedSidebarGroupLabel>
+        <AnimatedSidebarMenu>
+          {props.project.analyses?.map(item => <AnimatedSidebarMenuItem key={item.id}>
+            <AnimatedSidebarMenuButton icon={<Icon name="flask"/>} onSelect={() => props.onOpenAnalysis(item.id)}>{item.name}</AnimatedSidebarMenuButton>
+            {item.gseaRuns.map(run => <AnimatedSidebarMenuButton key={run.id} className="nested" icon={<Icon name="bar"/>}
+              onSelect={() => props.onOpenGsea(item.id, run.id)}>{run.name}</AnimatedSidebarMenuButton>)}
+          </AnimatedSidebarMenuItem>)}
+        </AnimatedSidebarMenu>
       </AnimatedSidebarGroup>}
     </AnimatedSidebarContent>
-    <div className="outer-nav-footer"><Button className="product-page-nav" variant="ghost" aria-pressed={props.view === "settings"} onClick={() => props.onNavigate("settings")}><Icon name="settings"/>Runtime settings</Button></div>
-    {props.open && <WorkspaceResizeHandle label="Resize navigation" controls="workspace-project-sidebar" target={() => sidebar.current}
-      variable="--sidebar-width" edge="right" className="workspace-resize-sidebar" limits={() => ({min:160,max:260})} onCommit={props.onWidth} onReset={() => props.onWidth(196)}/>}
+    <AnimatedSidebarFooter>
+      <AnimatedSidebarMenu><AnimatedSidebarMenuItem>
+        <AnimatedSidebarMenuButton icon={<Icon name="settings"/>} isActive={props.view === "settings"}
+          onSelect={() => props.onNavigate("settings")}>Runtime settings</AnimatedSidebarMenuButton>
+      </AnimatedSidebarMenuItem></AnimatedSidebarMenu>
+    </AnimatedSidebarFooter>
   </AnimatedSidebar>;
 }

@@ -49,7 +49,7 @@ atop_normalize_counts <- function(data, count_columns, id_columns) {
     normalized
 }
 
-atop_score_guides <- function(prepared, params, progress) {
+atop_score_guides <- function(prepared, params, progress, use_native_ncs = FALSE) {
     data <- prepared$data
     if (params$skip_normalization) {
         guide_results <- data[, prepared$id_columns, drop = FALSE]
@@ -79,20 +79,20 @@ atop_score_guides <- function(prepared, params, progress) {
     valid_guides <- !is.na(guide_results$diff_score)
     guide_results <- guide_results[valid_guides, , drop = FALSE]
     if (nrow(guide_results) == 0L) stop("No valid sgRNA differential scores remain.", call. = FALSE)
-    if (!params$skip_normalization && !identical(params$comparison_mode, "group_means")) {
+    if (params$ncs_enabled) {
         lfc <- lfc_matrix[valid_guides, , drop = FALSE]
-        components <- atop_ncs(lfc, params)
+        components <- atop_ncs(lfc, params, use_native_ncs)
         guide_results <- cbind(guide_results, as.data.frame(t(components)))
     }
     ranked <- dplyr::ungroup(dplyr::mutate(dplyr::group_by(guide_results, .data[[params$gene_col]]), sgPositiveRank = rank(-.data$diff_score, ties.method = "first"), sgNegativeRank = rank(.data$diff_score, ties.method = "first")))
-    if (!params$skip_normalization && !identical(params$comparison_mode, "group_means")) ranked <- cbind(ranked, as.data.frame(lfc_matrix)[valid_guides, , drop = FALSE])
+    if (params$ncs_enabled) ranked <- cbind(ranked, as.data.frame(lfc_matrix)[valid_guides, , drop = FALSE])
     progress("sgRNA normalization, LFC calculation, and ranking completed.")
     list(ranked = ranked, normalized = normalized)
 }
 
 # Keep the R engine usable when the optional native library is unavailable.
-atop_ncs <- function(lfc, params) {
-    if (exists("calculate_ncs_cpp", mode = "function")) {
+atop_ncs <- function(lfc, params, use_native = FALSE) {
+    if (use_native) {
         return(calculate_ncs_cpp(lfc, params$ncs_delta0, params$ncs_delta1, params$ncs_delta2))
     }
     vapply(seq_len(nrow(lfc)), function(i) {
@@ -102,8 +102,8 @@ atop_ncs <- function(lfc, params) {
         up <- sum(x > params$ncs_delta0)
         down <- sum(x < -params$ncs_delta0)
         direction <- max(up, down, length(x) - up - down) / length(x)
-        magnitude <- min(1, median(abs(x)) / params$ncs_delta1)
-        stability <- 1 / (1 + median(abs(x - median(x))) / params$ncs_delta2)
+        magnitude <- min(1, stats::median(abs(x)) / params$ncs_delta1)
+        stability <- 1 / (1 + stats::median(abs(x - stats::median(x))) / params$ncs_delta2)
         c(dir_score = direction, mag_score = magnitude, stab_score = stability,
           NCS = direction * magnitude * stability)
     }, numeric(4))

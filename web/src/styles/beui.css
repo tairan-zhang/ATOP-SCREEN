@@ -1,0 +1,51 @@
+@import "tailwindcss" source(none);
+@import "../../vendor/beui/theme.css";
+@source "..";
+@source "../../vendor/beui";
+
+/* The workspace palette feeds the supplied beUI controls and desktop surfaces. */
+:root {
+  --background: #fafafb;
+  --foreground: #202126;
+  --muted-foreground: #505662;
+  --card: #e6e7eb;
+  --border: #d3d6dd;
+  --border-strong: #aab0bd;
+  --primary: #0063d1;
+  --primary-foreground: #fff;
+  --primary-hover: #004da8;
+  --accent: #d6e7fc;
+  --accent-fg: #174f91;
+  --hover-border: #8bb3e8;
+  --ring: #005fc7;
+  --workspace-chrome: #f7f7f8;
+  --workspace-navigation: #e2e4eb;
+  --workspace-parameters: #fbfbfc;
+  --workspace-group: #eeeff3;
+  --workspace-canvas: #f1f2f5;
+  --workspace-paper-shadow: rgb(25 32 48 / 0.10);
+  --workspace-scrim: rgb(17 24 39 / 0.24);
+}
+
+:root.dark {
+  --background: #202126;
+  --foreground: #f0f1f4;
+  --muted-foreground: #bac1cc;
+  --card: #3d414a;
+  --border: #41444d;
+  --border-strong: #666d7b;
+  --primary: #86baff;
+  --primary-foreground: #102743;
+  --primary-hover: #b3d6ff;
+  --accent: #304866;
+  --accent-fg: #e1efff;
+  --hover-border: #6285b0;
+  --ring: #9bc2f5;
+  --workspace-chrome: #292a30;
+  --workspace-navigation: #30323a;
+  --workspace-parameters: #25262c;
+  --workspace-group: #34363e;
+  --workspace-canvas: #1d1e23;
+  --workspace-paper-shadow: rgb(0 0 0 / 0.32);
+  --workspace-scrim: rgb(0 0 0 / 0.46);
+}

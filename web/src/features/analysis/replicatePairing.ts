@@ -34,12 +34,3 @@ export function buildReplicatePairs(treatment: string[], control: string[]): Rep
     return { control: controlColumn, index, status, treatment: treatmentColumn };
   });
 }
-
-export function validateReplicatePairing(treatment: string[], control: string[]) {
-  const overlap = treatment.filter((column) => control.includes(column));
-  return {
-    overlap,
-    ready: treatment.length > 0 && treatment.length === control.length && overlap.length === 0,
-    sameCount: treatment.length === control.length,
-  };
-}
