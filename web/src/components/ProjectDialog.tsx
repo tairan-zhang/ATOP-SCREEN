@@ -1,7 +1,7 @@
-import { Button } from "../../vendor/beui/components/motion/button/base";
-import { Input } from "../../vendor/beui/components/motion/input";
-import { CenterMorphModal, CenterMorphModalContent } from "../../vendor/beui/components/motion/center-morph-modal";
-import { useRef, useState, type FormEvent } from "react";
+import { Button } from "../../vendor/glisse/button";
+import { Input } from "../../vendor/glisse/input";
+import { Modal } from "../../vendor/glisse/modal";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { desktopApi } from "../services/desktop-api";
 import { fileName } from "../domain/format";
 import type { ProjectFolderInspection } from "@atop-screen/ipc-contracts";
@@ -18,16 +18,17 @@ type ProjectDialogProps = {
   onClose: () => void;
   onCreate: (draft: ProjectDraft) => Promise<void>;
   required?: boolean;
-  returnFocus?: HTMLElement;
 };
 
-export function ProjectDialog({ onClose, onCreate, required = false, returnFocus }: ProjectDialogProps) {
+export function ProjectDialog({ onClose, onCreate, required = false }: ProjectDialogProps) {
   const [name, setName] = useState("");
   const [phase, setPhase] = useState<"idle" | "checking" | "creating">("idle");
   const [inspection, setInspection] = useState<ProjectFolderInspection | null>(null);
   const [error, setError] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
+  const formId = useId();
+  const nameId = useId();
   const canDismiss = !required && phase !== "creating";
   const canSubmit = phase === "idle" && Boolean(name.trim() && inspection);
   const title = !inspection ? "Choose a project folder" : inspection.existing ? "Open project" : "Create project";
@@ -80,11 +81,17 @@ export function ProjectDialog({ onClose, onCreate, required = false, returnFocus
   }
 
   return (
-    <CenterMorphModal open onOpenChange={next => {if (!next && canDismiss) onClose();}}>
-      <CenterMorphModalContent ariaLabel={title} className="screen-modal project-modal" backdropClassName="workspace-modal-backdrop"
-        dismissible={canDismiss} showCloseButton={false} returnFocus={returnFocus}>
-        <form aria-labelledby="project-dialog-title" className="project-dialog" onSubmit={event => void submit(event)}>
-          <h2 id="project-dialog-title">{title}</h2>
+    <Modal open title={title} className={inspection || error ? "project-modal" : "project-modal project-modal--compact"}
+      size="md" dismissible={canDismiss} closeButton={false}
+      onOpenChange={next => {if (!next && canDismiss) onClose();}}
+      footer={<>
+        {canDismiss && <Button onClick={onClose}>Cancel</Button>}
+        {inspection
+          ? <Button key="submit" variant="filled" ref={submitButton} form={formId} disabled={!canSubmit} type="submit">{submitLabel}</Button>
+          : <Button key="choose" autoFocus variant="filled" icon={<Icon name="folder"/>} loading={phase === "checking"}
+              onClick={() => void chooseFolder()}>Choose Folder…</Button>}
+      </>}>
+      <form id={formId} className="project-dialog" onSubmit={event => void submit(event)}>
           {inspection && <div className="project-dialog__body">
             <div className="project-folder-field">
               <Icon name="folder" size={18}/>
@@ -92,25 +99,20 @@ export function ProjectDialog({ onClose, onCreate, required = false, returnFocus
                 <strong>{inspection.existing ? inspection.name : fileName(inspection.folderPath)}</strong>
                 <small className="project-folder-path" title={inspection.folderPath}>{inspection.folderPath}</small>
               </div>
-              <Button variant="ghost" size="sm" disabled={phase !== "idle"} onClick={() => void chooseFolder()} type="button">
+              <Button size="sm" disabled={phase !== "idle"} onClick={() => void chooseFolder()}>
                 {phase === "checking" ? "Checking…" : "Change Folder…"}
               </Button>
             </div>
-            {!inspection.existing && <Input label="Project name" required disabled={phase !== "idle"}
-              ref={nameInput} value={name} onChange={setName}/>}
+            {!inspection.existing && <div className="project-name-field">
+              <label htmlFor={nameId}>Project name</label>
+              <Input id={nameId} required disabled={phase !== "idle"}
+                ref={nameInput} value={name} onValueChange={setName}/>
+            </div>}
             {!inspection.existing && inspection.hasOtherFiles && <small>Project files will be added to this nonempty folder.</small>}
           </div>}
           {error && <ErrorBanner message={error}/>}
-          <div className="project-dialog__actions">
-            {canDismiss && <Button variant="ghost" onClick={onClose} type="button">Cancel</Button>}
-            {inspection ? <Button key="submit" ref={submitButton} disabled={!canSubmit} type="submit">{submitLabel}</Button>
-              : <Button key="choose" disabled={phase !== "idle"} onClick={() => void chooseFolder()} type="button">
-                {phase === "checking" ? "Checking…" : "Choose Folder…"}
-              </Button>}
-          </div>
-        </form>
-      </CenterMorphModalContent>
-    </CenterMorphModal>
+      </form>
+    </Modal>
   );
 }
 

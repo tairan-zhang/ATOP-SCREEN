@@ -11,7 +11,7 @@ export function WorkspaceResizeHandle({label,controls,className='',target,variab
  const stop=useRef<((commit:boolean)=>void)|undefined>(undefined);const handle=useRef<HTMLButtonElement>(null);
  const sign=edge==='right'?1:-1;
  function clamp(value:number,bounds=callbacks.current.limits()){return Math.round(Math.min(bounds.max,Math.max(bounds.min,value)));}
- function announce(value:number){handle.current?.setAttribute('aria-valuenow',String(Math.round(value)));handle.current?.setAttribute('aria-valuetext',Math.round(value)+' 像素');}
+ function announce(value:number){handle.current?.setAttribute('aria-valuenow',String(Math.round(value)));handle.current?.setAttribute('aria-valuetext',Math.round(value)+' pixels');}
  useEffect(()=>{
   const panel=callbacks.current.target();if(!panel)return;
   // Observer dimensions are already computed by the browser: no layout read/state update.
@@ -61,5 +61,5 @@ export function WorkspaceResizeHandle({label,controls,className='',target,variab
   if(next!==undefined){event.preventDefault();event.stopPropagation();callbacks.current.onCommit(clamp(next,bounds));}
   else if(event.key==='Enter'){event.preventDefault();event.stopPropagation();callbacks.current.onReset();}
  }
- return <Button ref={handle} variant="ghost" pressScale={1} role="separator" aria-label={label} aria-controls={controls} aria-orientation="vertical" title={label+'；方向键微调，双击或 Enter 恢复默认'} className={'workspace-resize-handle '+className} onPointerDown={start} onKeyDownCapture={key} onDoubleClick={()=>callbacks.current.onReset()}/>;
+ return <Button ref={handle} variant="ghost" pressScale={1} role="separator" aria-label={label} aria-controls={controls} aria-orientation="vertical" title={label+'. Use arrow keys to adjust. Press Enter or double-click to reset.'} className={'workspace-resize-handle '+className} onPointerDown={start} onKeyDownCapture={key} onDoubleClick={()=>callbacks.current.onReset()}/>;
 }

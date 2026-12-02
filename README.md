@@ -2,7 +2,7 @@
 
 ATOP-SCREEN analyzes CRISPR screen count matrices on your Mac. It ranks genes for enrichment and depletion using Adaptive Top-N scoring and directional permutation tests. From a gene-level result, you can inspect individual sgRNA counts, compare MAGeCK RRA results, or explore pathways with GSEA.
 
-**[Download ATOP-SCREEN for Mac (Apple silicon, DMG)](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.4/ATOP-SCREEN-0.1.4-macos-arm64.dmg)** · [Installation and first analysis](docs/INSTALL.md) · [中文安装指南](docs/INSTALL.zh-CN.md)
+**[Download ATOP-SCREEN for Mac (Apple silicon, DMG)](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.5/ATOP-SCREEN-0.1.5-macos-arm64.dmg)** · [Installation and first analysis](docs/INSTALL.md) · [中文安装指南](docs/INSTALL.zh-CN.md)
 
 The installer requires an Apple silicon Mac running macOS 14 or later. Open the disk image, drag **ATOP SCREEN** to **Applications**, then open it from Applications. The app includes R, the analysis packages, MAGeCK and its Python runtime. For the macOS security prompt, see the [first-launch instructions](docs/INSTALL.md#first-launch).
 
@@ -17,7 +17,7 @@ Try the [small example count matrix](packaging/container/example-counts.tsv) wit
 
 ## Reproducing an analysis
 
-ATOP-SCREEN **0.1.4** includes R **4.6.1**, Bioconductor **3.23** and MAGeCK **0.5.9.5**. Saved analysis settings record the ATOP-SCREEN version, sample mapping, guide filters, Top-N rule, permutation count, seed, permutation engine and input checksum. Keep these settings with the count matrix to reproduce a run. See the [R lockfile](renv.lock), [runtime manifest](packaging/runtime-manifest.json) and [developer build instructions](docs/DEVELOPMENT.md).
+ATOP-SCREEN **0.1.5** includes R **4.6.1**, Bioconductor **3.23** and MAGeCK **0.5.9.5**. Saved analysis settings record the ATOP-SCREEN version, sample mapping, guide filters, Top-N rule, permutation count, seed, permutation engine and input checksum. Keep these settings with the count matrix to reproduce a run. See the [R lockfile](renv.lock), [runtime manifest](packaging/runtime-manifest.json) and [developer build instructions](docs/DEVELOPMENT.md).
 
 ## Source
 
@@ -25,4 +25,4 @@ ATOP-SCREEN **0.1.4** includes R **4.6.1**, Bioconductor **3.23** and MAGeCK **0
 
 ## License
 
-[GPL-3.0](LICENSE).
+[GPL-3.0](LICENSE). The bundled [Glisse 1.0.2 components](web/vendor/glisse/LICENSE) retain their upstream license.

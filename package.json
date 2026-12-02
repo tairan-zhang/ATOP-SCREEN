@@ -1,6 +1,6 @@
 {
   "name": "atop-screen-desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "ATOP SCREEN desktop workspace for CRISPR screen analysis",
   "author": "ATOP SCREEN",
   "private": true,
@@ -52,6 +52,10 @@
       {
         "from": "web/vendor/beui/LICENSE",
         "to": "atop/notices/beUI.txt"
+      },
+      {
+        "from": "web/vendor/glisse/LICENSE",
+        "to": "atop/notices/Glisse.txt"
       },
       {
         "from": "web/node_modules/lucide-react/LICENSE",

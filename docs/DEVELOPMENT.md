@@ -3,7 +3,7 @@
 The [macOS installer](INSTALL.md) bundles R, the C++ engine and MAGeCK. On an Apple silicon Mac with macOS 14 or later, install Node.js 22 with npm 10 and the Xcode Command Line Tools before building the desktop app.
 
 ```sh
-git clone --branch v0.1.4 https://github.com/tairan-zhang/ATOP-SCREEN.git
+git clone --branch v0.1.5 https://github.com/tairan-zhang/ATOP-SCREEN.git
 cd ATOP-SCREEN
 npm ci
 bash scripts/provision-macos-runtime.sh
@@ -17,18 +17,18 @@ export ATOP_RSCRIPT="$PWD/packaging/runtime/macos-arm64/runtime/R.framework/Reso
 npm run dev
 ```
 
-Build the Mac installer in `release/0.1.4/`:
+Build the Mac installer in `release/0.1.5/`:
 
 ```sh
 CSC_IDENTITY_AUTO_DISCOVERY=false npm run package:mac -- --publish never
-codesign --verify --deep --strict "release/0.1.4/mac-arm64/ATOP SCREEN.app"
+codesign --verify --deep --strict "release/0.1.5/mac-arm64/ATOP SCREEN.app"
 ```
 
 The runtime provisioning script uses a versioned dependency image with a pinned SHA-256. It also accepts the local image path. Builds verify the R and MAGeCK dependencies against their locks, check the macOS target, and apply an ad hoc signature.
 
 ## Locked R sources
 
-To restore the R library or build the [analysis container](REPRODUCIBILITY.zh-CN.md), download the pinned R source archive. It is stored with the v0.1.3 release and matches the v0.1.4 R lockfile.
+To restore the R library or build the [analysis container](REPRODUCIBILITY.zh-CN.md), download the pinned R source archive. It is stored with the v0.1.3 release and matches the v0.1.5 R lockfile.
 
 ```sh
 curl --fail --location --remote-name \

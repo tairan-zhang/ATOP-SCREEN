@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AnimatedSidebarProvider, AnimatedSidebarInset } from "../../vendor/beui/components/motion/animated-sidebar";
+import { SidebarInset, SidebarProvider } from "../../vendor/glisse/sidebar";
 import { ParameterPane } from "../components/ParameterPane";
 import { DataTable } from "../components/DataTable";
 import { Icon } from "../components/Icon";
@@ -88,9 +88,22 @@ export function AtopWorkbench() {
   const [saveProjectResult] = useState(() => createProjectResultSaver(setProgress, catalog.refreshAfterChange));
   const [{ showChooser, showLibrary, dismiss }] = useState(() =>
     createProjectModalActions(refreshProjects, setProjectModal, setProgress));
+  const modalTrigger = projectModal?.trigger;
+
+  useEffect(() => {
+    if (!modalTrigger) return;
+    return () => {
+      window.requestAnimationFrame(() => {
+        if (modalTrigger.isConnected && !modalTrigger.closest("[inert]") && !document.querySelector("dialog[open]")) {
+          modalTrigger.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [modalTrigger]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
+    document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
     writeStorage(storageKeys.theme, theme);
   }, [theme]);
@@ -482,31 +495,30 @@ export function AtopWorkbench() {
       <span>{screenModule ? "Choose a count matrix to preview its rows." : "Figure preview hidden."}</span></div>;
   }
 
-  return <AnimatedSidebarProvider className="atop-shell" style={{"--sidebar-width": "260px"}}
+  return <SidebarProvider className="product-shell" breakpoint={0}
     open={!sidebarCollapsed} onOpenChange={open => setSidebarCollapsed(!open)}>
-    <div className="product-shell">
+      <div className="workspace-backdrop" data-glisse-backdrop="" aria-hidden="true"/>
       <Sidebar open={!sidebarCollapsed} project={project} analysis={analysis} gsea={gsea} view={view} plotSection={plotSection}
         onCreateProject={showChooser} onNavigate={navigate} onNewAnalysis={startNewAnalysis} onOpenLibrary={trigger => void showLibrary(trigger)}
         onOpenAnalysis={analysisId => void openSavedProject(project.id, false, {analysisId})}
         onOpenGsea={(analysisId,gseaId) => void openSavedProject(project.id, false, {analysisId,gseaId}, "gseaResults")}/>
-      <div className="workspace-frame">
+      <SidebarInset className="workspace-frame">
         <WorkspaceTitlebar projectName={project.name} pageTitle={view === "visualize" ? plotTitles[plotSection] : pageTitles[view]} sidebarOpen={!sidebarCollapsed} previewOpen={artifactOpen}
           onToggleSidebar={() => setSidebarCollapsed(open => !open)} onTogglePreview={() => setPage(current => ({ ...current, artifactOpen: !current.artifactOpen }))} />
         <div className="product-surface">
           {parameters && <ParameterPane inert={Boolean(openingProjectId)}>{parameters}</ParameterPane>}
-          <AnimatedSidebarInset className="workspace-main">
+          <div className="workspace-main">
             <div className="result-canvas" role="region" aria-label={parameters ? "Results" : pageTitles[view]}>{content}</div>
-          </AnimatedSidebarInset>
+          </div>
         </div>
         <footer role="status" className="screen-status">{progress}</footer>
-      </div>
+      </SidebarInset>
       {projectModal?.kind === "chooser" && <ProjectDialog onClose={() => dismiss("chooser")} onCreate={createProject}
-        required={!project.workspacePath} returnFocus={projectModal.trigger}/>}
+        required={!project.workspacePath}/>}
       {projectModal?.kind === "library" && <ProjectLibrary openingId={openingProjectId} onClose={() => dismiss("library")}
         onRemove={removeSavedProject} onOpen={(target) => void openSavedProject(target.id)}
         onOpenAnalysis={(target, analysisId) => void openSavedProject(target.id, true, { analysisId }, "results")}
         onOpenGsea={(target, analysisId, gseaId) => void openSavedProject(target.id, true, { analysisId, gseaId }, "gseaResults")}
-        projects={projects} returnFocus={projectModal.trigger}/>}
-    </div>
-  </AnimatedSidebarProvider>;
+        projects={projects}/>}
+  </SidebarProvider>;
 }

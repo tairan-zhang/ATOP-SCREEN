@@ -89,13 +89,31 @@ merge_defaults <- function(values, defaults) {
     values
 }
 
+preview_ncs <- function(request) {
+    source_modules("analysis")
+    params <- merge_defaults(request$parameters, request_defaults$screen)
+    params$run_mageck <- NULL
+    cutoff <- atop_scalar(params$ncs_threshold, "NCS cutoff", 0, maximum = 1)
+    params$ncs_threshold <- 0
+    params$N_perm <- 0L
+    params$progress_callback <- worker_progress(request[["id"]])
+    params$raw_data_df <- read_screen_file(request$path, identifier_columns = c(params$gRNA_col, params$gene_col, params$sequence_col))
+    baseline <- do.call(perform_crispr_screen_analysis, params)
+    baseline$params$ncs_threshold <- cutoff
+    remaining <- atop_filter_ncs(baseline$processed_sg_data, baseline$params)$ranked
+    by_gene <- table(remaining[[baseline$params$gene_col]])
+    list(unfilteredGuides = nrow(baseline$processed_sg_data), retainedGuides = nrow(remaining),
+         unfilteredGenes = nrow(baseline$gene_summary_data),
+         scoreableGenes = sum(by_gene >= baseline$params$min_sgrna_threshold))
+}
+
 process_data <- function(request) {
     source_modules("analysis")
     params <- merge_defaults(request$parameters, request_defaults$screen)
     with_mageck <- isTRUE(params$run_mageck)
     params$run_mageck <- NULL
     params$progress_callback <- NULL
-    raw <- read_screen_file(request$path)
+    raw <- read_screen_file(request$path, identifier_columns = c(params$gRNA_col, params$gene_col, params$sequence_col))
     input_preview <- screen_input_preview(request$path, raw)
     progress <- worker_progress(request[["id"]])
     result <- do.call(

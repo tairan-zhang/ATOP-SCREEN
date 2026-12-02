@@ -1,5 +1,5 @@
-import { Button } from "../../vendor/beui/components/motion/button/base";
-import { CenterMorphModal, CenterMorphModalContent } from "../../vendor/beui/components/motion/center-morph-modal";
+import { Button } from "../../vendor/glisse/button";
+import { Modal } from "../../vendor/glisse/modal";
 import { useState } from "react";
 import type { Project } from "@atop-screen/ipc-contracts";
 import { fileName } from "../domain/format";
@@ -9,12 +9,12 @@ import { ErrorBanner } from "./WorkspacePrimitives";
 function formatDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
 type Removal = { id: string; phase: "confirm" | "removing" } | { id: string; phase: "failed"; message: string };
 
-export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAnalysis, onOpenGsea, projects, returnFocus }: {
+export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAnalysis, onOpenGsea, projects }: {
   openingId: string;
   onClose: () => void;
   onRemove: (project: Project) => Promise<void>;
@@ -22,7 +22,6 @@ export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAna
   onOpenAnalysis: (project: Project, analysisId: string) => void;
   onOpenGsea: (project: Project, analysisId: string, gseaId: string) => void;
   projects: Project[];
-  returnFocus: HTMLElement;
 }) {
   const [removal, setRemoval] = useState<Removal | null>(null);
   const removing = removal?.phase === "removing";
@@ -49,13 +48,9 @@ export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAna
   }
 
   return (
-    <CenterMorphModal open onOpenChange={next => {if (!next && !removing) onClose();}}>
-      <CenterMorphModalContent ariaLabel="Manage projects" className="screen-modal" backdropClassName="workspace-modal-backdrop"
-        dismissible={!removing} showCloseButton={!removing} returnFocus={returnFocus}>
+    <Modal open title="Manage projects" className="project-library-modal" size="md"
+      dismissible={!removing} closeButton={!removing} onOpenChange={next => {if (!next && !removing) onClose();}}>
       <section className="project-library">
-        <header className="project-library__header">
-          <div><h2 id="project-library-title">Manage projects</h2></div>
-        </header>
         <div className="project-library__list">
           {projects.length ? projects.map((project) => {
             const analyses = project.analyses ?? [];
@@ -68,29 +63,33 @@ export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAna
                 <span className="project-library__icon"><Icon name="folder" /></span>
                 <div className="project-library__main">
                   
-                  <div><strong>{project.name}</strong><span className={`project-status project-status--${project.status}`}>{project.status}</span></div>
-                  <span>{project.inputFileName || "No screen data yet"} · {formatDate(project.updatedAt)}</span>
-                  <small title={project.workspacePath}>{fileName(project.workspacePath)}</small>
-                  <Button variant="secondary" aria-controls={`project-analyses-${project.id}`} aria-expanded={expanded} className="project-library__disclosure" onClick={() => toggleProject(project.id)} type="button"><Icon name="chevronDown" size={14} /><span>{analyses.length} saved Screen {analyses.length === 1 ? "analysis" : "analyses"}</span></Button>
+                  <strong>{project.name}</strong>
+                  <small>{[project.inputFileName, formatDate(project.updatedAt)].filter(Boolean).join(" · ")}</small>
+                  <small className="project-library__path" title={project.workspacePath}>{fileName(project.workspacePath)}</small>
+                  {analyses.length > 0 && <Button size="sm" icon={<Icon name={expanded ? "chevronDown" : "chevronRight"}/>}
+                    aria-controls={`project-analyses-${project.id}`} aria-expanded={expanded}
+                    className="project-library__disclosure" onClick={() => toggleProject(project.id)}>
+                    {analyses.length} saved {analyses.length === 1 ? "analysis" : "analyses"}
+                  </Button>}
                 </div>
                 <div className="project-library__actions">
-                  <Button className="primary-button" disabled={cannotOpen} onClick={() => onOpen(project)} type="button"><Icon name="folder" />Open project</Button>
+                  <Button variant="filled" icon={<Icon name="folder"/>} disabled={cannotOpen} onClick={() => onOpen(project)}>Open project</Button>
                   <div className={removingProject ? "project-delete-confirm" : undefined}>
                     {removingProject && <>
                       <span>Remove from list? Folder files stay.</span>
-                      <Button variant="secondary" disabled={cannotRemove} onClick={() => void removeProject(project)} type="button">
+                      <Button destructive disabled={cannotRemove} onClick={() => void removeProject(project)}>
                         {removingProject.phase === "removing" ? "Removing…" : "Remove"}
                       </Button>
                     </>}
                     <Button
-                      variant="secondary"
+                      icon={removingProject ? undefined : <Icon name="trash"/>}
                       aria-label={removingProject ? undefined : `Remove ${project.name} from the project list`}
                       className={removingProject ? undefined : "project-delete-button"}
                       disabled={removingProject ? removing : cannotRemove}
                       onClick={() => setRemoval(removingProject ? null : { id: project.id, phase: "confirm" })}
                       type="button"
                     >
-                      {removingProject ? "Cancel" : <Icon name="trash" size={15} />}
+                      {removingProject ? "Cancel" : null}
                     </Button>
                   </div>
                 </div>
@@ -99,10 +98,13 @@ export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAna
               {expanded ? <div className="project-library__analyses" id={`project-analyses-${project.id}`}>
                 {analyses.length ? analyses.map((analysis) => <article className="project-library__analysis" key={analysis.id}>
                   <div className="project-library__analysis-main"><span className="project-library__branch-icon"><Icon name="flask" size={15} /></span><div><strong>{analysis.name}</strong><small>{analysis.geneRows.toLocaleString()} gene rows · {formatDate(analysis.completedAt ?? project.updatedAt)}</small></div></div>
-                  <div className="project-library__analysis-actions"><Button variant="secondary" className="secondary-button" disabled={cannotOpen} onClick={() => onOpenAnalysis(project, analysis.id)} type="button">Open results</Button></div>
+                  <div className="project-library__analysis-actions"><Button size="sm" disabled={cannotOpen} onClick={() => onOpenAnalysis(project, analysis.id)}>Open results</Button></div>
                   {analysis.gseaRuns.length > 0 && <div className="project-library__gsea-runs">
                     <div className="project-library__gsea-label">GSEA runs</div>
-                    {analysis.gseaRuns.map((run) => <Button variant="secondary" className="project-library__gsea-run" disabled={cannotOpen} key={run.id} onClick={() => onOpenGsea(project, analysis.id, run.id)} type="button"><Icon name="bar" size={14} /><span><strong>{run.name}</strong><small>{run.pathwayRows.toLocaleString()} pathway rows · {formatDate(run.completedAt ?? project.updatedAt)}</small></span><Icon name="chevronRight" size={14} /></Button>)}
+                    {analysis.gseaRuns.map((run) => <Button size="sm" icon={<Icon name="bar"/>}
+                      disabled={cannotOpen} key={run.id} onClick={() => onOpenGsea(project, analysis.id, run.id)}>
+                      {run.name}
+                    </Button>)}
                   </div>}
                 </article>) : <div className="project-library__analyses-empty">No completed Screen analyses in this project.</div>}
               </div> : null}
@@ -110,6 +112,6 @@ export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAna
           }) : <div className="project-library__empty"><Icon name="folder" size={25} /><strong>No saved projects yet</strong></div>}
         </div>
       </section>
-    </CenterMorphModalContent></CenterMorphModal>
+    </Modal>
   );
 }

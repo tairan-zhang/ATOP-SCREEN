@@ -145,14 +145,14 @@ style_gsea_running_plot_atop <- function(plot_object,
                     y = rank_range[[2]] - rank_span * 0.08,
                     label = rank_positive_label, hjust = 0, vjust = 1,
                     family = font_family, fontface = "plain",
-                    size = annotation_size, colour = "#C02635"
+                    size = annotation_size, colour = "#CB8759"
                 ) +
                 ggplot2::annotate(
                     "text", x = rank_count - rank_count * 0.018,
                     y = rank_range[[1]] + rank_span * 0.08,
                     label = rank_negative_label, hjust = 1, vjust = 0,
                     family = font_family, fontface = "plain",
-                    size = annotation_size, colour = "#00609D"
+                    size = annotation_size, colour = "#4878A8"
                 ) +
                 ggplot2::annotate(
                     "label", x = zero_rank, y = zero_y,

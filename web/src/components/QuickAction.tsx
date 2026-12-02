@@ -1,4 +1,4 @@
-import { Button } from "../../vendor/beui/components/motion/button/base";
+import { Button } from "../../vendor/glisse/button";
 import { Icon } from "./Icon";
 import { Tip } from "./Tooltip";
 
@@ -14,8 +14,7 @@ export function QuickAction({ icon, label, onClick, disabled = false, disabledRe
   return (
     <Tip label={disabledReason} disabled={!disabled || !disabledReason}>
       <span className="quick-action-tip">
-        <Button variant="secondary" className="quick-action" disabled={disabled} aria-disabled={disabled} onClick={onClick} type="button">
-          <span className="quick-action-icon"><Icon name={icon} /></span>
+        <Button size="lg" className="quick-action" icon={<Icon name={icon}/>} disabled={disabled} onClick={onClick}>
           <span>{label}</span>
           <Icon name="chevronRight" size={15} />
         </Button>

@@ -32,7 +32,7 @@ export function plotNumberInputs(draft: PlotDraft) {
       const { min, max, integer }: { min: number; max?: number; integer?: boolean } = plotNumericBounds[field];
       return {
         field,
-        label: field === "topN" && draft.plotType === "gsea_lollipop" ? "Number of pathways" : numericLabels[field],
+        label: field === "pValueCutoff" ? (draft.volcanoStatistic === "bh" ? "BH-adjusted P cutoff" : "Nominal P cutoff") : field === "topN" && draft.plotType === "gsea_lollipop" ? "Number of pathways" : numericLabels[field],
         min,
         max: max ?? (integer ? rIntegerMax : undefined),
         step: integer ? "1" : "any",
@@ -68,6 +68,8 @@ export function createPlotDraft(section: PlotSection, saved: VisualizationResult
     ? saved.plotType
     : defaultType;
   const draft = { ...baseDraft, plotType, ...plotDimensions(plotType) };
+  if (saved?.plotType === "gene_volcano" && saved.parameters?.volcanoStatistic == null)
+    draft.volcanoStatistic = "nominal";
   if (saved?.plotType !== plotType || !saved.parameters) return draft;
 
   for (const key of Object.keys(draft) as (keyof PlotDraft)[]) {

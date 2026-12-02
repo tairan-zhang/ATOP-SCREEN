@@ -51,6 +51,26 @@ export function AnalysisView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const [preview, setPreview] = useState<{ key: string; message: string } | null>(null);
+  const previewKey = JSON.stringify([path, expectedInputSha256, values]);
+  async function previewRetention() {
+    if (!path || !inspection || validationIssue) return;
+    setBusy(true);
+    setError("");
+    try {
+      await runOperation(async request => {
+        const counts = await request({ command: "preview_ncs", path, expectedInputSha256,
+          parameters: { ...values, sequence_col: values.sequence_col || null } });
+        const message = `${counts.retainedGuides.toLocaleString()} of ${counts.unfilteredGuides.toLocaleString()} guides retained · ${counts.scoreableGenes.toLocaleString()} of ${counts.unfilteredGenes.toLocaleString()} genes scoreable`;
+        setPreview({ key: previewKey, message });
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function updateValue<K extends keyof AnalysisValues>(key: K, value: AnalysisValues[K]) {
     onDraftChange(current => ({ ...current, values: { ...current.values, [key]: value } }));
   }
@@ -158,7 +178,10 @@ export function AnalysisView({
         
         <div className="field-grid">
           <NumberField label="NCS cutoff" value={values.ncs_threshold} max={1} step="any" onChange={v => updateValue("ncs_threshold",v)}/>
-        </div><ParameterDisclosure label="NCS scales"><div className="field-grid">
+        </div>
+        <Button type="button" variant="secondary" size="sm" disabled={busy || operationBusy || inspecting || Boolean(validationIssue)} onClick={() => void previewRetention()}>Preview NCS retention</Button>
+        {preview?.key === previewKey && <p role="status">{preview.message}</p>}
+        <ParameterDisclosure label="NCS scales"><div className="field-grid">
           <NumberField label="Direction dead zone (δ₀)" value={values.ncs_delta0} step="any" onChange={v => updateValue("ncs_delta0",v)}/>
           <NumberField label="Magnitude scale (δ₁)" value={values.ncs_delta1} step="any" onChange={v => updateValue("ncs_delta1",v)}/>
           <NumberField label="Stability scale (δ₂)" value={values.ncs_delta2} step="any" onChange={v => updateValue("ncs_delta2",v)}/>

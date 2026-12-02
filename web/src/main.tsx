@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { AtopWorkbench } from "./app/AtopWorkbench";
+import "../vendor/glisse/styles.css";
 import "./styles/workspace.css";
 
 const platform = navigator.platform.toLowerCase();

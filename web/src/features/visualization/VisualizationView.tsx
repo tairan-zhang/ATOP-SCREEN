@@ -140,6 +140,7 @@ export function VisualizationView({
           <SelectField disabled={!analysis} label="Second group" onChange={value => updateField("condition2Column", value)} options={countColumns} placeholder="Select a different count column" value={condition2Column} />
         </> : null}
         {plotType === "gene_volcano" ? <>
+          <SelectField label="Volcano significance" value={parametersForPlot.volcanoStatistic} options={["bh", "nominal"]} optionLabels={{ bh: "BH-adjusted P (within direction)", nominal: "Nominal P" }} onChange={value => updateField("volcanoStatistic", value)} />
           {numberFields("settings")}
           <SearchableMultiSelectField label="Gene labels" onChange={value => updateField("labelGenes", value)} options={geneOptions} placeholder="Select genes to label" searchPlaceholder="Search gene symbols…" values={labelGenes} />
         </> : null}

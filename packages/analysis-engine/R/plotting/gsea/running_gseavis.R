@@ -5,7 +5,7 @@ generate_gsea_running_raw_atop <- function(gsea_object,
                                             pathway_labels,
                                             pathway_colours,
                                             highlighted_genes = NULL,
-                                            highlight_colours = c("#00609D", "#C02635"),
+                                            highlight_colours = c("#4878A8", "#CB8759"),
                                             term_width = 20,
                                             legend_position = c(0.85, 0.8),
                                             subplot_type = 3) {
@@ -26,8 +26,8 @@ generate_gsea_running_raw_atop <- function(gsea_object,
             subPlot = subplot_type,
             addPval = FALSE,
             addGene = highlighted_genes,
-            rankCol = c("#00609D", "white", "#C02635"),
-            newHtCol = c("#00609D", "white", "#C02635"),
+            rankCol = c("#4878A8", "white", "#CB8759"),
+            newHtCol = c("#4878A8", "white", "#CB8759"),
             htCol = highlight_colours
         ))
     }
@@ -41,8 +41,8 @@ generate_gsea_running_raw_atop <- function(gsea_object,
         subPlot = subplot_type,
         addPval = FALSE,
         addGene = highlighted_genes,
-        rankCol = c("#00609D", "white", "#C02635"),
-            newHtCol = c("#00609D", "white", "#C02635"),
+        rankCol = c("#4878A8", "white", "#CB8759"),
+            newHtCol = c("#4878A8", "white", "#CB8759"),
             htCol = highlight_colours,
         rmPrefix = FALSE
     )

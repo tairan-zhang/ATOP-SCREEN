@@ -11,16 +11,54 @@ atop_progress_reporter <- function(progress_callback = NULL) {
     }
 }
 
+atop_check_rows <- function(data, params, numeric_columns) {
+    issues <- character()
+    report <- function(mask, description) {
+        affected <- which(mask)
+        if (length(affected)) issues <<- c(issues, sprintf("%s: %d affected (data rows %s).",
+            description, length(affected), paste(head(affected, 5), collapse = ", ")))
+    }
+    guide <- as.character(data[[params$gRNA_col]])
+    gene <- as.character(data[[params$gene_col]])
+    for (column in c(params$gRNA_col, params$gene_col)) {
+        ids <- as.character(data[[column]])
+        report(is.na(ids) | !nzchar(trimws(ids)), paste(column, "blank identifiers"))
+        report(!is.na(ids) & trimws(ids) != ids, paste(column, "identifiers with outer whitespace"))
+    }
+    repeated <- duplicated(guide) | duplicated(guide, fromLast = TRUE)
+    report(repeated, "Repeated guide identifiers (including their first occurrence)")
+    if (any(repeated)) {
+        mappings <- unique(data.frame(guide = guide[repeated], gene = gene[repeated]))
+        conflicting <- unique(mappings$guide[duplicated(mappings$guide)])
+        report(guide %in% conflicting, "Guides assigned to multiple genes")
+    }
+    for (column in numeric_columns) {
+        cells <- data[[column]]
+        values <- if (is.numeric(cells)) as.numeric(cells) else suppressWarnings(as.numeric(as.character(cells)))
+        if (!params$skip_normalization) {
+            missing <- is.na(cells) | !nzchar(trimws(as.character(cells)))
+            report(missing, paste(column, "missing counts"))
+            report(!missing & !is.finite(values), paste(column, "nonnumeric or nonfinite counts"))
+            report(is.finite(values) & values < 0, paste(column, "negative counts"))
+            report(is.finite(values) & values >= 0 & values != floor(values), paste(column, "fractional counts"))
+        }
+        data[[column]] <- values
+    }
+    if (length(issues)) stop(paste(c("Input validation stopped before normalization. Correct the indicated rows and run again.",
+                                     issues), collapse = "\n"), call. = FALSE)
+    data
+}
+
 atop_prepare_input <- function(raw_data_df, params, progress) {
     id_columns <- c(params$gRNA_col, params$gene_col, params$sequence_col)
     id_columns <- id_columns[!is.null(id_columns) & nzchar(id_columns)]
     numeric_columns <- if (params$skip_normalization) c(params$diff_score_col1, params$diff_score_col2) else c(params$condition1_replicate_cols, params$condition2_replicate_cols)
     data <- raw_data_df[, c(id_columns, numeric_columns), drop = FALSE]
-    for (column in numeric_columns) data[[column]] <- suppressWarnings(as.numeric(data[[column]]))
+    data <- atop_check_rows(data, params, numeric_columns)
     if (!params$skip_normalization) {
-        had_missing_counts <- anyNA(data[numeric_columns])
-        data[numeric_columns] <- lapply(data[numeric_columns], function(value) { value[is.na(value)] <- 0; value + 1 })
-        progress(if (had_missing_counts) "Missing counts replaced with zero before normalization." else "Count columns prepared for normalization.")
+        data[numeric_columns] <- lapply(data[numeric_columns], function(value) value + 1)
+        progress(sprintf("Validated %d rows across %d selected count columns. No rows merged or values imputed.",
+                         nrow(data), length(numeric_columns)))
     }
     guide_counts <- dplyr::summarise(
         dplyr::group_by(dplyr::distinct(data, .data[[params$gene_col]], .data[[params$gRNA_col]]), .data[[params$gene_col]]),

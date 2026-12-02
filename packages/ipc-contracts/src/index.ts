@@ -140,6 +140,7 @@ export type HealthResult = {
 export type AnalysisResponses = {
   health: HealthResult;
   inspect_file: FileInspection;
+  preview_ncs: { unfilteredGuides: number; retainedGuides: number; scoreableGenes: number; unfilteredGenes: number };
   process_data: ProcessResult;
   gsea: GseaResult;
   visualize: VisualizationResult;

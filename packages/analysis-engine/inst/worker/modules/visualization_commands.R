@@ -28,6 +28,10 @@ resolve_visualization_parameters <- function(value = NULL) {
     for (key in intersect(names(params), names(value))) {
         if (!is.null(value[[key]])) params[[key]] <- value[[key]]
     }
+    # Older direct requests predate the statistic selector and rendered nominal P.
+    if (identical(plot_type, "gene_volcano")) {
+        params$volcanoStatistic <- match.arg(value[["volcanoStatistic"]] %||% "nominal", c("nominal", "bh"))
+    }
     scalar <- function(key) (params[[key]] %||% defaults[[key]])[[1L]]
 
     params$plotType <- plot_type
@@ -152,6 +156,7 @@ create_gene_plot <- function(plot_type, params, title, screen) {
         plot_type,
         gene_volcano = generate_volcano_plot(
             data = gene_data,
+            statistic = params$volcanoStatistic,
             p_value_cutoff = params$pValueCutoff,
             score_cutoff = params$scoreCutoff,
             label_genes = params$labelGenes,

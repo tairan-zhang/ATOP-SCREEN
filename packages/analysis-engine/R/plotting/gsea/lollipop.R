@@ -11,10 +11,10 @@ generate_gsea_lollipop_plot <- function(gsea_data_input_df,
                                         analysis_type_label,
                                         num_pathways_to_plot,
                                         plot_title_main,
-                                        bar_fill_low_hex = "#EFC8CC",
-                                        bar_fill_high_hex = "#C02635",
+                                        bar_fill_low_hex = "#E5C1A5",
+                                        bar_fill_high_hex = "#CB8759",
                                         circle_fill_low_hex = "#FFFFFF",
-                                        circle_fill_high_hex = "#C02635",
+                                        circle_fill_high_hex = "#CB8759",
                                         base_font_size = 6.5,
                                         bar_line_width = 3.4,
                                         point_size_min = 2.4,
@@ -66,7 +66,7 @@ generate_gsea_lollipop_plot <- function(gsea_data_input_df,
     centres <- cumsum(lines) - lines / 2
     table$row <- max(centres) - centres + 1
     palette <- c(Positive = positive_color %||% bar_fill_low_hex,
-                 Negative = negative_color %||% "#BFD7E6")
+                 Negative = negative_color %||% "#98B8CA")
     tick_label <- if (significance_column %in% q_columns) "q" else "adjusted P"
     plot <- ggplot2::ggplot(table, ggplot2::aes(y = .data$row, x = .data$effect, fill = .data$Direction)) +
         ggplot2::geom_col(orientation = "y", width = 0.72) +

@@ -4,7 +4,7 @@ generate_gsea_enrichment_plot_atop <- function(gsea_object,
                                                 pathway_ids,
                                                 pathway_colours = NULL,
                                                 highlighted_genes = NULL,
-                                                highlight_colours = c("#00609D", "#C02635"),
+                                                highlight_colours = c("#4878A8", "#CB8759"),
                                                 term_width = 20,
                                                 legend_position = c(0.85, 0.8),
                                                 subplot_type = 3,
@@ -18,8 +18,8 @@ generate_gsea_enrichment_plot_atop <- function(gsea_object,
                                                 rank_positive_label = "Top-ranked genes (positively correlated)",
                                                 rank_negative_label = "Bottom-ranked genes (negatively correlated)",
                                                 plot_title = NULL,
-                                                pathway_palette = c(enrichment = "#C02635", depletion = "#00609D",
-                                                                    lightEnrichment = "#EFC8CC", lightDepletion = "#BFD7E6")) {
+                                                pathway_palette = c(enrichment = "#CB8759", depletion = "#4878A8",
+                                                                    lightEnrichment = "#E5C1A5", lightDepletion = "#98B8CA")) {
     if (is.null(gsea_object) || !inherits(gsea_object, "gseaResult")) {
         stop("Input is not a valid gseaResult S4 object.", call. = FALSE)
     }

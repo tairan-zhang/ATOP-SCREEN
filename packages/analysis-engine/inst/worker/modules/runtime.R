@@ -92,7 +92,7 @@ source_modules <- function(groups = names(module_groups)) {
     invisible(TRUE)
 }
 
-read_screen_file <- function(path, preview_rows = NULL) {
+read_screen_file <- function(path, preview_rows = NULL, identifier_columns = NULL) {
     if (!is.character(path) || length(path) != 1L || !nzchar(path)) stop("A data file path is required")
     path <- enc2utf8(path)
     path <- normalizePath(path, mustWork = TRUE)
@@ -102,6 +102,7 @@ read_screen_file <- function(path, preview_rows = NULL) {
     n_max <- if (is.null(preview_rows)) NULL else as.integer(preview_rows)
     read_delimited <- function(reader) {
         args <- list(file = path, stringsAsFactors = FALSE, check.names = FALSE)
+        if (length(identifier_columns)) args$colClasses <- setNames(rep("character", length(identifier_columns)), identifier_columns)
         if (!is.null(n_max)) args$nrows <- n_max
         do.call(reader, args)
     }
@@ -110,8 +111,13 @@ read_screen_file <- function(path, preview_rows = NULL) {
         tsv = read_delimited(utils::read.delim),
         xlsx = {
             if (!requireNamespace("readxl", quietly = TRUE)) stop("The readxl R package is required for XLSX files")
-            if (is.null(n_max)) return(readxl::read_excel(path, .name_repair = "minimal"))
-            readxl::read_excel(path, .name_repair = "minimal", n_max = n_max)
+            args <- list(path = path, .name_repair = "minimal")
+            if (length(identifier_columns)) {
+                headers <- names(readxl::read_excel(path, .name_repair = "minimal", n_max = 0L))
+                args$col_types <- ifelse(headers %in% identifier_columns, "text", "guess")
+            }
+            if (!is.null(n_max)) args$n_max <- n_max
+            do.call(readxl::read_excel, args)
         },
         stop("Unknown Screen matrix parser: ", parser)
     )

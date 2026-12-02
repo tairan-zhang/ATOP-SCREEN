@@ -21,7 +21,7 @@ atop_scalar <- function(value, label, minimum, integer = FALSE,
 
 atop_replicate_columns <- function(columns, label, available_columns) {
     columns <- as.character(columns %||% character())
-    columns <- columns[!is.na(columns) & nzchar(columns)]
+    if (anyNA(columns) || any(!nzchar(trimws(columns)))) stop(label, " has an empty sample selection.", call. = FALSE)
     if (length(columns) == 0L) stop(label, " replicate columns are required.", call. = FALSE)
     duplicated_columns <- unique(columns[duplicated(columns)])
     if (length(duplicated_columns) > 0L) stop(label, " repeats columns: ", paste(duplicated_columns, collapse = ", "), call. = FALSE)
@@ -54,6 +54,7 @@ atop_validate_request <- function(raw_data_df, gRNA_col, gene_col, sequence_col,
         mode <- "precomputed"
         if (!atop_is_column_name(diff_score_col1) || !atop_is_column_name(diff_score_col2)) stop("Skip-normalization mode requires two differential-score columns.", call. = FALSE)
         measurements <- c(diff_score_col1, diff_score_col2)
+        if (anyDuplicated(measurements)) stop("Select two different differential-score columns.", call. = FALSE)
         unknown <- setdiff(measurements, headers)
         if (length(unknown) > 0L) stop("Differential-score columns are missing: ", paste(unknown, collapse = ", "), call. = FALSE)
         condition1_replicate_cols <- character()

@@ -70,7 +70,7 @@ export function applyInspectedMatrix(draft: ScreenDraft, path: string, inspectio
 
 export function initialAnalysisValues(columns: string[], saved?: Record<string, unknown>, parameters = saved): AnalysisValues {
   const values = { ...editableDefaults, ...sampleFields(columns) };
-  if (!saved) return { ...values, ncs_threshold: 0.1 };
+  if (!saved) return values;
 
   for (const key of Object.keys(editableDefaults)) {
     const field = key as keyof typeof editableDefaults;

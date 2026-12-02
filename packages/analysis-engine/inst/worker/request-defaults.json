@@ -34,6 +34,7 @@
       "direction": "positive",
       "topN": 10,
       "pValueCutoff": 0.05,
+      "volcanoStatistic": "bh",
       "scoreCutoff": 0.2,
       "targetGene": null,
       "pathwayIds": [],
@@ -83,16 +84,16 @@
       }
     },
     "palette": {
-      "enrichment": "#C02635",
-      "depletion": "#00609D",
-      "neutral": "#CECECE",
-      "connection": "#7F7F7F",
-      "lightEnrichment": "#EFC8CC",
-      "lightDepletion": "#BFD7E6",
-      "enrichment25White": "#D05C68",
-      "depletion25White": "#4088B6",
-      "enrichment50White": "#E0949A",
-      "depletion50White": "#80B0CE"
+      "enrichment": "#CB8759",
+      "depletion": "#4878A8",
+      "neutral": "#B8BFC7",
+      "connection": "#929BA5",
+      "lightEnrichment": "#E5C1A5",
+      "lightDepletion": "#98B8CA",
+      "enrichment25White": "#B96A3C",
+      "depletion25White": "#458B83",
+      "enrichment50White": "#8576AB",
+      "depletion50White": "#655486"
     },
     "colors": {
       "colUp": "enrichment",
