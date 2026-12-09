@@ -279,6 +279,7 @@ create_sgrna_plot <- function(params, title, screen) {
         color_condition_1 = params$condition1Color,
         color_condition_2 = params$condition2Color,
         connecting_line_color = params$connectingLineColor,
+        count_scale = params$pairedCountScale,
         plot_title = title,
         font_family = "Helvetica",
         base_font_size = params$fontSizePt

@@ -137,6 +137,7 @@ export function VisualizationView({
         {isSgrna && !precomputed ? <>
           <SearchableSelectField disabled={!analysis} label="Target gene" onChange={value => updateField("targetGene", value)} options={geneOptions} placeholder="Select a gene" value={targetGene} />
           <SelectField disabled={!analysis} label="First group" onChange={value => updateField("condition1Column", value)} options={countColumns} placeholder="Select a count column" value={condition1Column} />
+          <SelectField label="Count axis" value={parametersForPlot.pairedCountScale} options={["linear", "log10p1"]} optionLabels={{ linear: "Linear", log10p1: "Log10(count + 1)" }} onChange={value => updateField("pairedCountScale", value)} />
           <SelectField disabled={!analysis} label="Second group" onChange={value => updateField("condition2Column", value)} options={countColumns} placeholder="Select a different count column" value={condition2Column} />
         </> : null}
         {plotType === "gene_volcano" ? <>
