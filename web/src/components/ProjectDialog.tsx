@@ -1,7 +1,7 @@
 import { Button } from "../../vendor/glisse/button";
 import { Input } from "../../vendor/glisse/input";
 import { Modal } from "../../vendor/glisse/modal";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { desktopApi } from "../services/desktop-api";
 import { fileName } from "../domain/format";
 import type { ProjectFolderInspection } from "@atop-screen/ipc-contracts";
@@ -17,10 +17,9 @@ type ProjectDraft = {
 type ProjectDialogProps = {
   onClose: () => void;
   onCreate: (draft: ProjectDraft) => Promise<void>;
-  required?: boolean;
 };
 
-export function ProjectDialog({ onClose, onCreate, required = false }: ProjectDialogProps) {
+export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
   const [name, setName] = useState("");
   const [phase, setPhase] = useState<"idle" | "checking" | "creating">("idle");
   const [inspection, setInspection] = useState<ProjectFolderInspection | null>(null);
@@ -29,33 +28,45 @@ export function ProjectDialog({ onClose, onCreate, required = false }: ProjectDi
   const submitButton = useRef<HTMLButtonElement>(null);
   const formId = useId();
   const nameId = useId();
-  const canDismiss = !required && phase !== "creating";
+  const canDismiss = phase === "idle";
   const canSubmit = phase === "idle" && Boolean(name.trim() && inspection);
   const title = !inspection ? "Choose a project folder" : inspection.existing ? "Open project" : "Create project";
   const submitLabel = inspection?.existing
     ? (phase === "creating" ? "Opening project…" : "Open Project")
     : (phase === "creating" ? "Creating project…" : "Create Project");
 
+  const requested = useRef(false);
+  useEffect(() => {
+    if (requested.current) return;
+    requested.current = true;
+    void chooseFolder();
+  }, []);
+
+  useEffect(() => {
+    if (!inspection) return;
+    if (inspection.existing) submitButton.current?.focus();
+    else {
+      nameInput.current?.focus();
+      nameInput.current?.select();
+    }
+  }, [inspection]);
+
   async function chooseFolder() {
     if (phase !== "idle") return;
     setPhase("checking");
     try {
       const selected = await desktopApi.pickDirectory();
+      if (!selected && !inspection) {
+        onClose();
+        return;
+      }
       if (selected) {
         setError("");
         const folder = await desktopApi.projects.inspectFolder(selected);
         setInspection(folder);
         setName(folder.name);
-        window.requestAnimationFrame(() => {
-          if (folder.existing) submitButton.current?.focus();
-          else {
-            nameInput.current?.focus();
-            nameInput.current?.select();
-          }
-        });
       }
     } catch (reason) {
-      setInspection(null);
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setPhase("idle");
@@ -80,18 +91,21 @@ export function ProjectDialog({ onClose, onCreate, required = false }: ProjectDi
     }
   }
 
+  if (!inspection && !error) return null;
+
   return (
     <Modal open title={title} className={inspection || error ? "project-modal" : "project-modal project-modal--compact"}
       size="md" dismissible={canDismiss} closeButton={false}
       onOpenChange={next => {if (!next && canDismiss) onClose();}}
       footer={<>
-        {canDismiss && <Button onClick={onClose}>Cancel</Button>}
+        <Button disabled={!canDismiss} onClick={onClose}>Cancel</Button>
         {inspection
           ? <Button key="submit" variant="filled" ref={submitButton} form={formId} disabled={!canSubmit} type="submit">{submitLabel}</Button>
           : <Button key="choose" autoFocus variant="filled" icon={<Icon name="folder"/>} loading={phase === "checking"}
               onClick={() => void chooseFolder()}>Choose Folder…</Button>}
       </>}>
       <form id={formId} className="project-dialog" onSubmit={event => void submit(event)}>
+          {!inspection && <p>Choose an existing project folder or a new folder for your project files and results.</p>}
           {inspection && <div className="project-dialog__body">
             <div className="project-folder-field">
               <Icon name="folder" size={18}/>
@@ -99,7 +113,7 @@ export function ProjectDialog({ onClose, onCreate, required = false }: ProjectDi
                 <strong>{inspection.existing ? inspection.name : fileName(inspection.folderPath)}</strong>
                 <small className="project-folder-path" title={inspection.folderPath}>{inspection.folderPath}</small>
               </div>
-              <Button size="sm" disabled={phase !== "idle"} onClick={() => void chooseFolder()}>
+              <Button type="button" size="sm" disabled={phase !== "idle"} onClick={() => void chooseFolder()}>
                 {phase === "checking" ? "Checking…" : "Change Folder…"}
               </Button>
             </div>

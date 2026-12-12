@@ -93,9 +93,9 @@ function FigurePanel({ artifact, projectName, projectPath }: ArtifactPanelProps)
   return <section className="figure-output" aria-label="Figure preview">
     <header className="canvas-heading artifact-action-bar">
       <Icon name="image"/><h2>Figure preview</h2>
-      {exportFormats.some(format => artifact?.paths[format]) && <Button variant="secondary" aria-label="Download figure"
-        title="Download figure" disabled={downloading} onClick={() => void downloadArtifactSet()} type="button">
-        <Icon name="download" size={14}/>{downloading ? "Saving…" : "Download"}
+      {exportFormats.some(format => artifact?.paths[format]) && <Button variant="secondary" aria-label="Export Figure…"
+        title="Export Figure…" disabled={downloading} onClick={() => void downloadArtifactSet()} type="button">
+        <Icon name="download" size={14}/>{downloading ? "Saving…" : "Export…"}
       </Button>}
     </header>
     {downloadError && <ErrorBanner message={downloadError}/>}

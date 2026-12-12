@@ -1,16 +1,17 @@
 const { rendererFile } = require("./paths.cjs");
 
 function createMainWindow({ BrowserWindow, app, preload }) {
+  const mac = process.platform === "darwin";
+  const toolbar = mac && require("./mac-toolbar.cjs").loadToolbar();
+  const state = require("./window-state.cjs").readWindowState(app, require("electron").screen);
   const window = new BrowserWindow({
-    width: 1480,
-    height: 960,
-    minWidth: 1120,
-    minHeight: 700,
+    ...state.bounds,
     show: false,
-    titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
-    ...(process.platform === "darwin" ? { trafficLightPosition: { x: 16, y: 12 } } : {}),
+    titleBarStyle: toolbar ? "default" : mac ? "hiddenInset" : "hidden",
+    ...(mac ? { vibrancy: "sidebar", visualEffectState: "followWindow" } : {}),
+    ...(mac && !toolbar ? { trafficLightPosition: { x: 19, y: 19 } } : {}),
     titleBarOverlay: process.platform === "win32" ? { color: "#111315", symbolColor: "#e6e9ef", height: 36 } : undefined,
-    backgroundColor: "#101214",
+    backgroundColor: mac ? "#00000000" : require("electron").nativeTheme.shouldUseDarkColors ? "#191919" : "#fafafa",
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -19,7 +20,10 @@ function createMainWindow({ BrowserWindow, app, preload }) {
       preload,
     },
   });
+  window.atopToolbar = toolbar;
+  window.on("close", () => state.save(window));
   window.once("ready-to-show", () => {
+    state.restore(window);
     window.show();
     window.focus();
   });

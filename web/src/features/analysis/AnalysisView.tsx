@@ -2,7 +2,7 @@ import { ParameterDisclosure } from "../../components/ParameterDisclosure";
 import { Card } from "../../../vendor/beui/components/motion/card";
 import { Button } from "../../../vendor/beui/components/motion/button/base";
 import { Input } from "../../../vendor/beui/components/motion/input";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import type { FileInspection, ProcessResult } from "@atop-screen/ipc-contracts";
 import { desktopApi } from "../../services/desktop-api";
@@ -75,6 +75,15 @@ export function AnalysisView({
     onDraftChange(current => ({ ...current, values: { ...current.values, [key]: value } }));
   }
 
+  const allowDrop = !busy && !operationBusy && !inspecting && desktopApi.isDesktop();
+  useEffect(() => {
+    if (!allowDrop) return;
+    return window.atop?.files.onDrop("screen", (selected, message) => {
+      setError(message);
+      if (selected) void onInspect(selected).catch(error => setError(String(error)));
+    });
+  }, [allowDrop, onInspect]);
+
   async function chooseFile() {
     setError("");
     try {
@@ -143,15 +152,26 @@ export function AnalysisView({
   const validationIssue = inspection ? design.error || screenSettingsIssue(values, design.ncsEnabled) : "";
   const problem = inspectionError || validationIssue || error;
 
+  if (!inspection) return <section className="import-view" data-file-drop={allowDrop ? "screen" : undefined}>
+    <div className="import-symbol"><Icon name="database" size={48}/></div>
+    <h2>Import a Count Matrix</h2>
+    <p>{desktopApi.isDesktop() ? "Drop a file here or choose one" : "Choose a file"} to preview its contents.</p>
+    <div className="file-picker">
+      <Button variant="primary" type="button" disabled={busy || operationBusy || inspecting} onClick={() => void chooseFile()}>
+        {inspecting ? <ProcessingIndicator label="Reading file…"/> : <><Icon name="open"/>Choose Data File…</>}
+      </Button>
+    </div>
+    <small>{screenFormatLabel}</small>
+    <input hidden type="file" accept={screenFileAccept} onChange={handleBrowserFile} ref={fileInput}/>
+    {problem && <ErrorBanner message={problem}/>}
+  </section>;
+
   return <div className="workspace-view">
     <Card size="compact" className="parameter-card"><h2>{precomputed ? "Score matrix" : "Count matrix"}</h2>
-      <div className="file-picker">
-        <span className="file-picker__name" title={inspection ? path : undefined}>
-          {inspection && <Icon name="file" size={16}/>}
-          <span className={inspection ? undefined : "muted"}>{inspection ? fileName(path) : screenFormatLabel}</span>
-        </span>
-        <Button variant={inspection ? "secondary" : "primary"} size="sm" disabled={busy || operationBusy}
-          onClick={() => void chooseFile()}>{inspection ? "Change file" : "Choose data file"}</Button>
+      <div className="file-picker" data-file-drop={allowDrop ? "screen" : undefined}>
+        <span className="file-picker__name" title={path}><Icon name="file"/><span>{fileName(path)}</span></span>
+        <Button variant="secondary" size="sm" disabled={busy || operationBusy || inspecting}
+          onClick={() => void chooseFile()}>{inspecting ? "Reading…" : "Change File…"}</Button>
       </div>
       <input hidden type="file" accept={screenFileAccept} onChange={handleBrowserFile} ref={fileInput}/>
     </Card>

@@ -1,7 +1,5 @@
-import { Card } from "../../../vendor/beui/components/motion/card";
-import { Button } from "../../../vendor/beui/components/motion/button/base";
 import type { ProcessResult } from "@atop-screen/ipc-contracts";
-import { DataTable } from "../../components/DataTable";
+import { DataTable, FindRowsButton } from "../../components/DataTable";
 import { Icon } from "../../components/Icon";
 import { ErrorBanner, Prerequisite } from "../../components/WorkspacePrimitives";
 import { isPrecomputedScreen } from "../../domain/analysis-settings";
@@ -29,42 +27,32 @@ function outputs(analysis: ProcessResult): Output[] {
   return items;
 }
 
-export function ResultPicker({ analysis, tab, chart, onTab, onChart }: ResultProps & {
+export function ResultsView({ analysis, tab, chart, onTab, onChart }: ResultProps & {
   onTab: (id: string) => void; onChart: (id: NcsView) => void;
 }) {
-  if (!analysis) return null;
-  const items = outputs(analysis);
-  const selected = items.find(item => item.id === tab) ?? items[0];
-  return <div className="workspace-view result-picker">
-    {Array.from(new Set(items.map(item => item.group))).map(group =>
-      <Card key={group} size="compact" className="parameter-card">
-        <h2>{group}</h2>
-        <div className="result-options">
-          {items.filter(item => item.group === group).map(item =>
-            <Button key={item.id} type="button" variant="ghost" aria-pressed={item.id === selected.id}
-              className="output-option" onClick={() => onTab(item.id)}>
-              <Icon name={item.id === "ncsCharts" ? "bar" : "database"}/><span>{item.label}</span>
-              {item.rows && <small>{item.rows.length.toLocaleString()}</small>}
-            </Button>
-          )}
-        </div>
-        {selected.id === "ncsCharts" && group === selected.group && <NcsChartSelector view={chart} onChange={onChart}/>}
-      </Card>
-    )}
-  </div>;
-}
-
-export function ResultsView({ analysis, tab, chart }: ResultProps) {
   if (!analysis) return <Prerequisite>Run screen analysis to see results.</Prerequisite>;
   const items = outputs(analysis);
   const active = items.find(item => item.id === tab) ?? items[0];
   const { mageck } = analysis.summary.parameters;
   const mageckError = mageck && typeof mageck === "object" && "status" in mageck && mageck.status === "failed" &&
     "error" in mageck && typeof mageck.error === "string" ? mageck.error : "";
-  return <Card size="compact" className="results-table-panel">
-    <header className="canvas-heading"><Icon name={active.id === "ncsCharts" ? "bar" : "database"}/><h2>{active.label}</h2></header>
+  return <section className="results-table-panel">
+    <header className="result-picker">
+      <Icon name={active.id === "ncsCharts" ? "bar" : "table"} size={20}/>
+      <select aria-label="Result table or chart" value={active.id} onChange={event => onTab(event.target.value)}>
+        {Array.from(new Set(items.map(item => item.group))).map(group =>
+          <optgroup key={group} label={group}>
+            {items.filter(item => item.group === group).map(item =>
+              <option key={item.id} value={item.id}>
+                {item.label}{item.rows ? " · " + item.rows.length.toLocaleString() : ""}
+              </option>)}
+          </optgroup>)}
+      </select>
+      {active.id === "ncsCharts" && <NcsChartSelector view={chart} onChange={onChart}/>}
+      {!!active.rows?.length && <FindRowsButton/>}
+    </header>
     {mageckError && <ErrorBanner message={`MAGeCK RRA failed. ${mageckError}`}/>}
     {active.id === "ncsCharts" ? <div className="ncs-sheet"><NcsCharts analysis={analysis} view={chart}/></div> :
-      <DataTable key={active.id} rows={active.rows} empty={active.id === "filtered" ? "All genes met the minimum guide count." : "No rows."}/>}
-  </Card>;
+      <DataTable label={active.label} key={active.id} rows={active.rows} empty={active.id === "filtered" ? "All genes met the minimum guide count." : "No rows."}/>}
+  </section>;
 }

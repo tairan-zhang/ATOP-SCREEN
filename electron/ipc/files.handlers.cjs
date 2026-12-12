@@ -4,6 +4,15 @@ function selectedPath(result) {
 }
 
 function registerFileHandlers({ ipcMain, dialog, getWindow, fileAccess, figureFiles, screenExtensions }) {
+  ipcMain.handle(files.acceptDrop, (event, kind, file) => {
+    const contents = getWindow()?.webContents;
+    if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame)
+      throw new Error("File drop outside the main window.");
+    const extensions = kind === "screen" ? screenExtensions : kind === "gmt" ? ["gmt"] : [];
+    const extension = typeof file === "string" ? require("node:path").extname(file).slice(1).toLowerCase() : "";
+    if (!extensions.includes(extension)) throw new Error("Unsupported file type.");
+    return fileAccess.grantSelection(kind, file);
+  });
   ipcMain.handle(files.chooseInputFile, async () => {
     const result = await dialog.showOpenDialog(getWindow(), {
       title: "Select a CRISPR screen file",

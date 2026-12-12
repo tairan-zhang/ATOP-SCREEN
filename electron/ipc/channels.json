@@ -1,5 +1,6 @@
 {
   "files": {
+    "acceptDrop": "files:accept-drop",
     "chooseInputFile": "files:choose-input-file",
     "chooseGmtFile": "files:choose-gmt-file",
     "chooseDirectory": "files:choose-directory",
@@ -23,6 +24,9 @@
     "delete": "projects:delete"
   },
   "events": {
+    "workspaceCommand": "workspace:command",
+    "appearance": "workspace:appearance",
+    "workspaceState": "workspace:state",
     "analysisProgress": "analysis:progress"
   }
 }

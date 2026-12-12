@@ -14,9 +14,15 @@ export function WorkspaceResizeHandle({label,controls,className='',target,variab
  function announce(value:number){handle.current?.setAttribute('aria-valuenow',String(Math.round(value)));handle.current?.setAttribute('aria-valuetext',Math.round(value)+' pixels');}
  useEffect(()=>{
   const panel=callbacks.current.target();if(!panel)return;
-  // Observer dimensions are already computed by the browser: no layout read/state update.
-  const observer=new ResizeObserver(entries=>{if(stop.current)return;const box=entries[0]?.borderBoxSize?.[0];if(box)announce(box.inlineSize);});
-  observer.observe(panel);const bounds=callbacks.current.limits();handle.current?.setAttribute('aria-valuemin',String(bounds.min));handle.current?.setAttribute('aria-valuemax',String(bounds.max));announce(panel.getBoundingClientRect().width);
+  const observer=new ResizeObserver(()=>{
+   if(stop.current)return;
+   const bounds=callbacks.current.limits();
+   handle.current?.setAttribute("aria-valuemin",String(bounds.min));
+   handle.current?.setAttribute("aria-valuemax",String(bounds.max));
+   announce(panel.getBoundingClientRect().width);
+  });
+  observer.observe(panel);
+  if(panel.parentElement)observer.observe(panel.parentElement);
   return()=>{observer.disconnect();stop.current?.(false);};
  },[]);
  function start(event:ReactPointerEvent<HTMLButtonElement>){
@@ -38,9 +44,9 @@ export function WorkspaceResizeHandle({label,controls,className='',target,variab
    window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',cancel);window.removeEventListener('blur',blur);window.removeEventListener('keydown',key,true);window.removeEventListener('resize',cancelResize);button.removeEventListener('lostpointercapture',lost);
    try{button.releasePointerCapture(pointer);}catch{/* Capture may already be released. */}
    const value=commit&&moved?clamp(next):Math.round(initial);
-   if(commit&&moved){apply();flushSync(()=>callbacks.current.onCommit(value));}
-   // The saved React/CSS value now owns width. Restore only our temporary override.
+   // Remove the live override before React commits the new preference.
    if(oldValue)panel.style.setProperty(variable,oldValue,oldPriority);else panel.style.removeProperty(variable);
+   if(commit&&moved)flushSync(()=>callbacks.current.onCommit(value));
    stop.current=undefined;announce(value);button.classList.remove('is-resizing');delete panel.dataset.liveResize;
    delete document.documentElement.dataset.atopResizing;document.documentElement.style.cursor=oldCursor;
    window.dispatchEvent(new Event('atop-resize-state'));

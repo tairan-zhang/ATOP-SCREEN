@@ -36,10 +36,33 @@ export type AnalysisTaskId = string;
 export type FigureFormat = keyof typeof figureFormats;
 export type FigureAssets = Partial<Record<FigureFormat, string>>;
 
+export type WorkspaceCommand = View | "find" | "new" | "sidebar" | "inspector" | "preview" | "folder" | "library";
+export type MacAppearance = { native: boolean; accent: string; transparent: boolean };
+export type WorkspaceMenuState = {
+  project: string;
+  theme: "light" | "dark" | "system";
+  canStart: boolean;
+  enabled: boolean;
+  sidebar: boolean;
+  table: boolean;
+  welcome: boolean;
+  sidebarAvailable: boolean;
+  inspectorAvailable: boolean;
+  inspector: boolean;
+  previewAvailable: boolean;
+  preview: boolean;
+  analysis: boolean;
+  gsea: boolean;
+};
+
 export type AtopDesktopApi = {
+  onAppearance: (listener: (appearance: MacAppearance) => void) => () => void;
+  onWorkspaceCommand: (listener: (command: WorkspaceCommand) => void) => () => void;
+  setWorkspaceMenu: (state: WorkspaceMenuState) => void;
   platform: string;
   isDesktop: boolean;
   files: {
+    onDrop: (kind: "screen" | "gmt", listener: (file: string | null, error: string) => void) => () => void;
     chooseInputFile: () => Promise<string | null>;
     chooseGmtFile: () => Promise<string | null>;
     chooseDirectory: () => Promise<string | null>;

@@ -1,7 +1,7 @@
 import { ParameterDisclosure } from "../../components/ParameterDisclosure";
 import { Card } from "../../../vendor/beui/components/motion/card";
 import { Button } from "../../../vendor/beui/components/motion/button/base";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import type { GseaResult, GseaRunSettings, ProcessResult } from "@atop-screen/ipc-contracts";
 import { gseaSettingsIssue, selectGseaInput, type GseaDraft } from "./gseaForm";
@@ -9,7 +9,7 @@ import { desktopApi } from "../../services/desktop-api";
 import type { RunAnalysisOperation } from "../../domain/analysis-operation";
 import { rIntegerMax } from "../../domain/analysis-settings";
 import { fileName } from "../../domain/format";
-import { DataTable } from "../../components/DataTable";
+import { DataTable, FindRowsButton } from "../../components/DataTable";
 import { Icon } from "../../components/Icon";
 import { ProcessingIndicator } from "../../components/ProcessingIndicator";
 import { NumberField, SelectField } from "../../components/FormFields";
@@ -40,6 +40,15 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
   function updateConfig<K extends keyof GseaDraft["config"]>(field: K, value: GseaDraft["config"][K]) {
     onDraftChange(current => ({ ...current, config: { ...current.config, [field]: value } }));
   }
+
+  const allowDrop = !busy && !operationBusy && desktopApi.isDesktop();
+  useEffect(() => {
+    if (!allowDrop) return;
+    return window.atop?.files.onDrop("gmt", (selected, message) => {
+      setError(message);
+      if (selected) onDraftChange(current => selectGseaInput(current, selected));
+    });
+  }, [allowDrop, onDraftChange]);
 
   async function chooseGmt() {
     try {
@@ -90,10 +99,10 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
       {screenIssue && <Prerequisite>{screenIssue}</Prerequisite>}
       <Card size="compact" className="gsea-form parameter-card">
         <h2>Gene sets</h2>
-        <div className="file-picker">
+        <div className="file-picker" data-file-drop={allowDrop ? "gmt" : undefined}>
           {gmtPath && <span className="file-picker__name" title={gmtPath}><Icon name="file" size={16}/><span>{fileName(gmtPath)}</span></span>}
           <Button variant={gmtPath ? "secondary" : "primary"} size="sm" disabled={operationBusy || busy} onClick={() => void chooseGmt()} type="button">
-            {gmtPath ? "Change file" : "Choose local GMT"}
+            {gmtPath ? "Change File…" : "Choose GMT File…"}
           </Button>
           <input accept=".gmt" hidden onChange={browserGmt} ref={fileInput} type="file" />
         </div>
@@ -115,5 +124,21 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
 }
 
 export function GseaResultsView({ gsea }: { gsea: GseaResult | null }) {
-  return <div className="workspace-view">{!gsea ? <Prerequisite>Run GSEA to see pathway results.</Prerequisite> : <div className="result-stack"><Card size="compact"><div className="result-card-heading"><div><h2>Positive pathways</h2></div><span className="count-badge">{gsea.positive.length}</span></div><DataTable rows={gsea.positive} empty="No positive pathways were returned." /></Card><Card size="compact"><div className="result-card-heading"><div><h2>Negative pathways</h2></div><span className="count-badge">{gsea.negative.length}</span></div><DataTable rows={gsea.negative} empty="No negative pathways were returned." /></Card></div>}</div>;
+  const [preferred, setDirection] = useState<"positive" | "negative">("positive");
+  if (!gsea) return <Prerequisite>Run GSEA to see pathway results.</Prerequisite>;
+  const alternate = preferred === "positive" ? "negative" : "positive";
+  const direction = gsea[preferred].length || !gsea[alternate].length ? preferred : alternate;
+  return <section className="results-table-panel">
+    <header className="result-picker">
+      <Icon name="table" size={20}/>
+      <select aria-label="Pathway table" value={direction}
+        onChange={event => setDirection(event.target.value === "positive" ? "positive" : "negative")}>
+        <option value="positive" disabled={!gsea.positive.length}>Positive pathways · {gsea.positive.length.toLocaleString()}</option>
+        <option value="negative" disabled={!gsea.negative.length}>Negative pathways · {gsea.negative.length.toLocaleString()}</option>
+      </select>
+      {gsea[direction].length > 0 && <FindRowsButton/>}
+    </header>
+    <DataTable key={direction} label={direction === "positive" ? "Positive pathways" : "Negative pathways"}
+      rows={gsea[direction]} empty={`No ${direction} pathways were returned.`}/>
+  </section>;
 }

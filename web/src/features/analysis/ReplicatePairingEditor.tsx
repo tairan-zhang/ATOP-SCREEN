@@ -71,7 +71,7 @@ export function ReplicatePairingEditor({ control, disabled = false, onControlCha
     {pairs.map(pair => <div className="pair-grid" key={pair.index}>
       {renderSample("treatment",pair.index,pair.treatment)}
       {renderSample("control",pair.index,pair.control)}
-      <span className={`pair-check is-${pair.status}`} title={pairStatusCopy[pair.status].label} aria-label={pairStatusCopy[pair.status].label}>
+      <span role="img" className={`pair-check is-${pair.status}`} title={pairStatusCopy[pair.status].label} aria-label={pairStatusCopy[pair.status].label}>
         <Icon name={pairStatusCopy[pair.status].icon} size={14}/>
       </span>
     </div>)}

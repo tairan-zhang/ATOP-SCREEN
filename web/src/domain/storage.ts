@@ -3,6 +3,8 @@ import type { Project } from "@atop-screen/ipc-contracts";
 export const storageKeys = {
   project: "atop-screen.project",
   history: "atop-screen.history",
+  parameterWidth: "atop-screen.parameterWidth",
+  sidebarHidden: "atop-screen.sidebarHidden",
   theme: "atop-screen.theme",
 };
 

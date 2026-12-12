@@ -1,9 +1,12 @@
+import { MotionConfig } from "motion/react";
+import { applyTheme, preferredTheme } from "./app/appearance";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { AtopWorkbench } from "./app/AtopWorkbench";
 import "../vendor/glisse/styles.css";
 import "./styles/workspace.css";
 
+applyTheme(preferredTheme());
 const platform = navigator.platform.toLowerCase();
 document.documentElement.classList.add(
   platform.includes("mac")
@@ -15,13 +18,11 @@ document.documentElement.classList.add(
         : "platform-other",
 );
 
-document.addEventListener("contextmenu", (event) => event.preventDefault());
-
 const root = document.getElementById("root");
 if (!root) throw new Error("ATOP SCREEN root element is missing");
 
 createRoot(root).render(
   <StrictMode>
-    <AtopWorkbench />
+    <MotionConfig reducedMotion="user"><AtopWorkbench /></MotionConfig>
   </StrictMode>,
 );

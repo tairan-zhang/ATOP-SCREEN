@@ -1,19 +1,48 @@
-import type { View } from "@atop-screen/ipc-contracts";
-import { QuickAction } from "../../components/QuickAction";
+import type { Project, View } from "@atop-screen/ipc-contracts";
+import { Icon } from "../../components/Icon";
 
-type HomeProps = { projectName: string; analysisReady: boolean; onNavigate: (view: View) => void };
+type HomeProps = {
+  project: Project;
+  analysisReady: boolean;
+  onNavigate: (view: View) => void;
+  onOpen: (id: string) => void;
+};
 
-export function HomeView({ projectName, analysisReady, onNavigate }: HomeProps) {
-  return (
-    <div className="home-view">
-      <h2 className="project-heading">{projectName}</h2>
-      <div className="quick-action-grid">
-        <QuickAction icon="flask" label="Analyze counts" onClick={() => onNavigate("analysis")} />
-        <QuickAction icon="bar" label="Enrich pathways" onClick={() => onNavigate("gsea")}
-          disabled={!analysisReady} disabledReason="Run screen analysis first" />
-        <QuickAction icon="image" label="Plot results" onClick={() => onNavigate("visualize")}
-          disabled={!analysisReady} disabledReason="Run screen analysis first" />
+const actions = [
+  { view: "analysis", icon: "flask", label: "Analyze Counts" },
+  { view: "gsea", icon: "network", label: "Enrich Pathways" },
+  { view: "visualize", icon: "scatter", label: "Plot Results" },
+] as const;
+
+export function HomeView({ project, analysisReady, onNavigate, onOpen }: HomeProps) {
+  const analyses = project.analyses ?? [];
+  return <div className="home-view">
+    <header className="home-project">
+      <Icon name="folder" size={52}/>
+      <div>
+        <h2 className="project-heading">{project.name}</h2>
+        <p>{project.workspacePath}</p>
       </div>
-    </div>
-  );
+    </header>
+    <section>
+      <h3>Project Actions</h3>
+      <div className="project-list">
+        {actions.map(action => <button key={action.view} type="button"
+          disabled={!analysisReady && action.view !== "analysis"} onClick={() => onNavigate(action.view)}>
+          <Icon name={action.icon} size={19}/><span>{action.label}</span><Icon name="chevronRight"/>
+        </button>)}
+      </div>
+      {!analysisReady && <p className="muted">Complete a screen analysis to explore pathways and plot results.</p>}
+    </section>
+    <section>
+      <h3>Saved Analyses</h3>
+      {analyses.length ? <div className="project-list">
+        {analyses.map(entry => <button type="button" key={entry.id} onClick={() => onOpen(entry.id)}>
+          <Icon name="table" size={19}/>
+          <span>{entry.name}<small>{entry.geneRows.toLocaleString()} gene rows · {entry.gseaRuns.length} pathway runs</small></span>
+          <Icon name="chevronRight"/>
+        </button>)}
+      </div> : <p className="muted">Completed analyses will appear here.</p>}
+    </section>
+  </div>;
 }

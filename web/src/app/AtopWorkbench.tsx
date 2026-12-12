@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SidebarInset, SidebarProvider } from "../../vendor/glisse/sidebar";
 import { ParameterPane } from "../components/ParameterPane";
-import { DataTable } from "../components/DataTable";
+import { DataTable, FindRowsButton } from "../components/DataTable";
 import { Icon } from "../components/Icon";
 import type { AnalysisProgress, Artifact, FileInspection, GseaResult, GseaRunSettings, HistoryEntry, OpenProjectResult, ProcessResult, Project, ProjectSelection, SavedHistoryEntry, View, VisualizationResult } from "@atop-screen/ipc-contracts";
 import { desktopApi } from "../services/desktop-api";
@@ -9,9 +9,10 @@ import { checkpointForAnalysisRequest, createAnalysisOperation, type RunAnalysis
 import { plotSectionForType, type PlotSection } from "../domain/analysis-settings";
 import { defaultProject, readStorage, storageKeys, writeStorage } from "../domain/storage";
 import { createRevisionGuard } from "../domain/revision-guard";
-import type { Theme } from "../types/atop";
+import { preferredTheme, observeTheme, applyMacAppearance } from "./appearance";
 import { ArtifactPanel } from "../components/ArtifactPanel";
 import { ProjectDialog, type ProjectDraft } from "../components/ProjectDialog";
+import { ProjectWelcome } from "../components/ProjectWelcome";
 import { ProjectLibrary } from "../components/ProjectLibrary";
 import { Sidebar } from "../components/Sidebar";
 import { WorkspaceTitlebar } from "../components/WorkspaceTitlebar";
@@ -20,7 +21,7 @@ import { applyInspectedMatrix, createScreenDraft, type ScreenDraft } from "../fe
 import { GseaResultsView, GseaView } from "../features/gsea/GseaView";
 import { createGseaDraft, selectGseaInput, type GseaDraft } from "../features/gsea/gseaForm";
 import { HomeView } from "../features/home/HomeView";
-import { ResultPicker, ResultsView } from "../features/results/ResultsView";
+import { ResultsView } from "../features/results/ResultsView";
 import { defaultNcsView, type NcsView } from "../features/results/ncs/spec";
 import { SettingsView } from "../features/settings/SettingsView";
 import { createRuntimeHealthCheck, type RuntimeHealth } from "../features/settings/runtime-health";
@@ -30,8 +31,8 @@ import { createProjectCatalog, createProjectModalActions, createProjectResultSav
 import { completeAnalysisPage, navigatePage, type WorkbenchPage } from "./workbench-page";
 
 const pageTitles: Record<View, string> = {
-  home: "Workspace", analysis: "Screen analysis", gsea: "Pathway enrichment", gseaResults: "Pathway results",
-  visualize: "Visualization studio", results: "Screen results", settings: "Runtime settings",
+  home: "Project Overview", analysis: "Screen analysis", gsea: "Pathway enrichment", gseaResults: "Pathway results",
+  visualize: "Visualization studio", results: "Screen results", settings: "Settings",
 };
 const plotTitles: Record<PlotSection, string> = {gene: "Gene plots", sgrna: "sgRNA plots", pathway: "Pathway plots"};
 const analysisRequiredViews = new Set<View>(["gsea", "visualize", "results"]);
@@ -43,8 +44,10 @@ function newHistoryEntry(label: string, detail: string, view: View): HistoryEntr
 export function AtopWorkbench() {
   const [page, setPage] = useState<WorkbenchPage>({ view: "analysis", plotSection: "gene", artifactOpen: false });
   const { view, plotSection, artifactOpen } = page;
-  const [theme, setTheme] = useState<Theme>(() => readStorage<Theme>(storageKeys.theme, "light"));
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [theme, setTheme] = useState(preferredTheme);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
+    readStorage(storageKeys.sidebarHidden, window.innerWidth < 1040) === true);
+  useEffect(() => writeStorage(storageKeys.sidebarHidden, sidebarCollapsed), [sidebarCollapsed]);
   const [workspace, setWorkspace] = useState(() => emptyProjectWorkspace(defaultProject));
   const { project, checkpoints, history, screenPath, screenConfig, activeAnalysisId, activeGseaId,
     inspection, analysis, gsea, gseaRun, figures } = workspace;
@@ -61,6 +64,7 @@ export function AtopWorkbench() {
   const isCurrentGseaDraft = gseaSelection.capture();
 
   const [projects, setProjects] = useState<Project[]>([]);
+  const [openError, setOpenError] = useState("");
   const [openingProjectId, setOpeningProjectId] = useState("");
   const [analysisOperationBusy, setAnalysisOperationBusy] = useState(false);
   const [runOperation] = useState(() => createAnalysisOperation(setAnalysisOperationBusy));
@@ -89,6 +93,9 @@ export function AtopWorkbench() {
   const [{ showChooser, showLibrary, dismiss }] = useState(() =>
     createProjectModalActions(refreshProjects, setProjectModal, setProgress));
   const modalTrigger = projectModal?.trigger;
+  useEffect(() => {
+    if (!projectModal) setOpenError("");
+  }, [projectModal, openError]);
 
   useEffect(() => {
     if (!modalTrigger) return;
@@ -101,12 +108,7 @@ export function AtopWorkbench() {
     };
   }, [modalTrigger]);
 
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme;
-    writeStorage(storageKeys.theme, theme);
-  }, [theme]);
+  useEffect(() => observeTheme(theme), [theme]);
   useEffect(() => {
     try {
       window.localStorage.removeItem(storageKeys.project);
@@ -161,6 +163,7 @@ export function AtopWorkbench() {
     projectId: string, closeLibrary = true, projectSelection?: ProjectSelection, targetView?: View,
   ) => {
     if (!desktopApi.isDesktop()) return;
+    setOpenError("");
     const opening = selection.beginOpen(projectId);
     setProgress("Opening the saved project…");
     try {
@@ -178,7 +181,11 @@ export function AtopWorkbench() {
       if (closeLibrary) dismiss("library");
       setProgress(resolved.restoreError ?? "Project opened.");
     } catch (error) {
-      if (opening.isCurrent()) setProgress(error instanceof Error ? error.message : String(error));
+      if (opening.isCurrent()) {
+        const message = error instanceof Error ? error.message : String(error);
+        setOpenError(message);
+        setProgress(message);
+      }
     } finally {
       opening.finish();
     }
@@ -197,8 +204,7 @@ export function AtopWorkbench() {
         if (savedProjects[0]) return void await openSavedProject(savedProjects[0].id, false);
         if (!cancelled) {
           setWorkspace(emptyProjectWorkspace(defaultProject));
-          setPage(current => ({ ...current, artifactOpen: false }));
-          showChooser();
+          setPage(current => navigatePage(current, "home"));
           setProgress("Choose a project folder to begin");
         }
       } catch (error) { if (!cancelled && isCurrent()) setProgress(error instanceof Error ? error.message : String(error)); }
@@ -209,9 +215,13 @@ export function AtopWorkbench() {
   }, []);
 
   const navigate = useCallback((nextView: View, section?: PlotSection) => {
+    if (nextView === "analysis" && desktopApi.isDesktop() && !project.workspacePath) {
+      showChooser(document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
+      return;
+    }
     if (analysisRequiredViews.has(nextView) && !analysis) { setProgress("Complete Screen Analysis first"); return; }
     setPage(current => navigatePage(current, nextView, section));
-  }, [analysis]);
+  }, [analysis, project.workspacePath, showChooser]);
 
   const resetWorkspace = useCallback((nextProject: Project, retainedHistory?: SavedHistoryEntry[]) => {
     const scope = selection.reset();
@@ -431,9 +441,10 @@ export function AtopWorkbench() {
     }
     resetWorkspace(defaultProject);
     if (remaining[0]) {
-      void openSavedProject(remaining[0].id, false);
+      await openSavedProject(remaining[0].id, false);
     } else {
-      showChooser();
+      dismiss("library");
+      setPage(current => navigatePage(current, "home"));
       setProgress("Choose a project folder to begin");
     }
   }
@@ -453,12 +464,14 @@ export function AtopWorkbench() {
     await runOperation(() => operation(request));
   };
   const onWorkspaceProgress = (message: string) => { if (canInteract()) setProgress(message); };
-  const screenModule = view === "analysis" || view === "results";
+  const [inspectorHidden, setInspectorHidden] = useState(false);
+  const importing = view === "analysis" && !draft.inspection;
+  useEffect(() => setInspectorHidden(false), [view, project.id, importing]);
   const pathwayModule = view === "gsea" || view === "gseaResults";
   const analysisName = project.analyses?.find(item => item.id === activeAnalysisId)?.name ?? project.name;
-  const parameters = view === "results" ? (
-    <ResultPicker analysis={analysis} tab={resultTab} chart={ncsChart} onTab={setResultTab} onChart={setNcsChart}/>
-  ) : view === "analysis" ? (
+  const noProject = desktopApi.isDesktop() && !project.workspacePath;
+  const needsProject = noProject && view !== "settings";
+  const parameters = needsProject ? null : view === "analysis" ? (
     <AnalysisView key={project.id + (activeAnalysisId ?? "new")} draft={draft} onDraftChange={changeScreenDraft}
       onAnalysis={handleAnalysis} runOperation={runAnalysisOperation} operationBusy={analysisOperationBusy}
       onInspect={inspectScreenMatrix} inspecting={screenFileState.reading} inspectionError={screenFileState.error}
@@ -476,46 +489,112 @@ export function AtopWorkbench() {
       onProgress={onWorkspaceProgress} onVisualization={handleVisualization} runOperation={runAnalysisOperation} operationBusy={analysisOperationBusy} plotSection={plotSection}/>
   ) : null;
 
+  const hasInspector = Boolean(parameters) && !importing;
+  const toggleInspector = useCallback(() => {
+    if (document.activeElement?.closest("#parameter-pane")) {
+      document.querySelector<HTMLButtonElement>('[aria-controls="parameter-pane"]')?.focus();
+    }
+    setInspectorHidden(hidden => !hidden);
+  }, []);
   const previewFigure = view === "visualize" ? sectionFigure : workspaceFigure(figures);
+  const previewAvailable = view === "visualize" || (!importing && view !== "home" && view !== "settings" && Boolean(previewFigure?.artifact));
+  const toggleSidebar = useCallback(() => {
+    if (document.activeElement?.closest(".workspace-sidebar")) {
+      document.querySelector<HTMLButtonElement>('[aria-controls="workspace-project-sidebar"]')?.focus();
+    }
+    setSidebarCollapsed(hidden => !hidden);
+  }, []);
+  const togglePreview = useCallback(() => {
+    if (previewAvailable) setPage(current => ({ ...current, artifactOpen: !current.artifactOpen }));
+  }, [previewAvailable]);
+  const pageTitle = needsProject ? "Welcome" : view === "visualize" ? plotTitles[plotSection] : pageTitles[view];
+  const canStart = !analysisOperationBusy && !openingProjectId && !screenFileState.reading;
+  const [nativeToolbar, setNativeToolbar] = useState(false);
+  useEffect(() => window.atop?.onAppearance(appearance => {
+    applyMacAppearance(appearance);
+    setNativeToolbar(appearance.native);
+  }), []);
+  const menuEnabled = !projectModal && !openingProjectId;
+  useEffect(() => {
+    document.title = nativeToolbar ? pageTitle : [noProject ? "" : project.name, pageTitle, "ATOP SCREEN"].filter(Boolean).join(" — ");
+  }, [project.name, pageTitle, noProject, nativeToolbar]);
+  useEffect(() => {
+    if (window.atop?.platform !== "darwin") return;
+    window.atop.setWorkspaceMenu({
+      canStart, project: project.workspacePath ? project.name : "", theme,
+      table: !!document.querySelector(".find-rows"),
+      enabled: menuEnabled, welcome: needsProject, sidebarAvailable: !noProject, sidebar: !noProject && !sidebarCollapsed, preview: artifactOpen, previewAvailable,
+      inspectorAvailable: hasInspector, inspector: !inspectorHidden,
+      analysis: Boolean(analysis), gsea: Boolean(gsea),
+    });
+    return window.atop.onWorkspaceCommand(command => {
+      if (!menuEnabled || document.querySelector("dialog[open]")) return;
+      const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
+      switch (command) {
+        case "find": document.querySelector<HTMLButtonElement>(".find-rows")?.click(); return;
+        case "new": if (canStart) startNewAnalysis(); return;
+        case "sidebar": return toggleSidebar();
+        case "inspector": if (hasInspector) toggleInspector(); return;
+        case "preview": return togglePreview();
+        case "folder": return showChooser(trigger);
+        case "library": return void showLibrary(trigger);
+        case "gseaResults": if (!gsea) return;
+      }
+      navigate(command);
+    });
+  }, [view, resultTab, draft.inspection, menuEnabled, noProject, needsProject, project.name, project.workspacePath, canStart, startNewAnalysis, theme, sidebarCollapsed, artifactOpen, previewAvailable, analysis, gsea, navigate,
+    toggleSidebar, togglePreview, showChooser, showLibrary, hasInspector, inspectorHidden, toggleInspector]);
   let content;
-  if (artifactOpen) {
+  if (needsProject) {
+    content = <ProjectWelcome onChoose={showChooser} onLibrary={trigger => void showLibrary(trigger)}/>;
+  } else if (importing) {
+    content = parameters;
+  } else if (artifactOpen && previewAvailable) {
     content = <ArtifactPanel artifact={previewFigure?.artifact ?? null} projectName={project.name} projectPath={project.workspacePath}/>;
   } else if (view === "home") {
-    content = <HomeView projectName={project.name} analysisReady={Boolean(analysis)} onNavigate={navigate}/>;
+    content = <HomeView project={project} onOpen={analysisId => void openSavedProject(project.id, false, {analysisId}, "results")} analysisReady={Boolean(analysis)} onNavigate={navigate}/>;
   } else if (view === "settings") {
     content = <SettingsView health={health} onRefresh={() => void refreshHealth()} setTheme={setTheme} theme={theme}/>;
   } else if (view === "results") {
-    content = <ResultsView analysis={analysis} tab={resultTab} chart={ncsChart}/>;
+    content = <ResultsView analysis={analysis} tab={resultTab} chart={ncsChart} onTab={setResultTab} onChart={setNcsChart}/>;
   } else if (pathwayModule) {
     content = <GseaResultsView gsea={gsea}/>;
   } else if (view === "analysis" && draft.inspection) {
-    content = <section className="input-preview"><header className="canvas-heading"><Icon name="database"/><h2>Input preview</h2><span title={draft.inspection.fileName}>{draft.inspection.fileName}</span></header><DataTable rows={draft.inspection.preview} empty="No preview rows."/></section>;
+    content = <section className="input-preview"><header className="canvas-heading"><Icon name="database"/><h2>Input preview</h2><span title={draft.inspection.fileName}>{draft.inspection.fileName}</span>{draft.inspection.preview.length > 0 && <FindRowsButton/>}</header><DataTable label="Input preview" rows={draft.inspection.preview} empty="No preview rows."/></section>;
   } else {
-    content = <div className="output-empty"><Icon name={screenModule ? "database" : "image"} size={26}/>
-      <span>{screenModule ? "Choose a count matrix to preview its rows." : "Figure preview hidden."}</span></div>;
+    content = <div className="output-empty">
+      <Icon name="image" size={40}/>
+      <h2>Figure preview hidden</h2>
+      <button type="button" onClick={togglePreview}>Show Figure Preview</button>
+    </div>;
   }
 
-  return <SidebarProvider className="product-shell" breakpoint={0}
+  return <SidebarProvider className="product-shell" breakpoint={0} shortcut={desktopApi.platform() === "darwin" ? false : "b"}
     open={!sidebarCollapsed} onOpenChange={open => setSidebarCollapsed(!open)}>
       <div className="workspace-backdrop" data-glisse-backdrop="" aria-hidden="true"/>
-      <Sidebar open={!sidebarCollapsed} project={project} analysis={analysis} gsea={gsea} view={view} plotSection={plotSection}
-        onCreateProject={showChooser} onNavigate={navigate} onNewAnalysis={startNewAnalysis} onOpenLibrary={trigger => void showLibrary(trigger)}
+      {!noProject && <Sidebar open={!sidebarCollapsed} project={project} analysis={analysis} gsea={gsea} view={view} plotSection={plotSection}
+        onNavigate={navigate} onOpenLibrary={trigger => void showLibrary(trigger)}
         onOpenAnalysis={analysisId => void openSavedProject(project.id, false, {analysisId})}
-        onOpenGsea={(analysisId,gseaId) => void openSavedProject(project.id, false, {analysisId,gseaId}, "gseaResults")}/>
+        onOpenGsea={(analysisId,gseaId) => void openSavedProject(project.id, false, {analysisId,gseaId}, "gseaResults")}/>}
       <SidebarInset className="workspace-frame">
-        <WorkspaceTitlebar projectName={project.name} pageTitle={view === "visualize" ? plotTitles[plotSection] : pageTitles[view]} sidebarOpen={!sidebarCollapsed} previewOpen={artifactOpen}
-          onToggleSidebar={() => setSidebarCollapsed(open => !open)} onTogglePreview={() => setPage(current => ({ ...current, artifactOpen: !current.artifactOpen }))} />
+        {nativeToolbar ? <h1 className="sr-only">{pageTitle}</h1> : noProject ? <header className="welcome-toolbar">
+          {needsProject ?
+            <button type="button" title="Settings…" aria-label="Settings" onClick={() => navigate("settings")}><Icon name="settings" size={18}/></button> :
+            <button type="button" title="Back to Welcome" aria-label="Back to Welcome" onClick={() => navigate("home")}><Icon name="arrowLeft" size={18}/></button>}
+        </header> : <WorkspaceTitlebar canStart={canStart} onChoose={showChooser} onNew={startNewAnalysis} projectName={project.workspacePath ? project.name : ""} pageTitle={pageTitle} sidebarOpen={!sidebarCollapsed} previewOpen={artifactOpen}
+          inspectorOpen={!inspectorHidden} onToggleInspector={hasInspector ? toggleInspector : undefined}
+          onToggleSidebar={toggleSidebar} onTogglePreview={previewAvailable ? togglePreview : undefined} />}
         <div className="product-surface">
-          {parameters && <ParameterPane inert={Boolean(openingProjectId)}>{parameters}</ParameterPane>}
-          <div className="workspace-main">
-            <div className="result-canvas" role="region" aria-label={parameters ? "Results" : pageTitles[view]}>{content}</div>
+          <div className="workspace-main" inert={Boolean(openingProjectId)}>
+            <div id="workspace-content" className="result-canvas" role="region" aria-label={artifactOpen && previewAvailable ? "Figure" : pageTitle}>{content}</div>
           </div>
+          {hasInspector && <ParameterPane hidden={inspectorHidden} inert={Boolean(openingProjectId)}>{parameters}</ParameterPane>}
         </div>
-        <footer role="status" className="screen-status">{progress}</footer>
+        {progress && progress !== "Choose a project folder to begin" && progress !== "Project opened." &&
+          <footer role="status" className="screen-status" title={progress}>{progress}</footer>}
       </SidebarInset>
-      {projectModal?.kind === "chooser" && <ProjectDialog onClose={() => dismiss("chooser")} onCreate={createProject}
-        required={!project.workspacePath}/>}
-      {projectModal?.kind === "library" && <ProjectLibrary openingId={openingProjectId} onClose={() => dismiss("library")}
+      {projectModal?.kind === "chooser" && <ProjectDialog onClose={() => dismiss("chooser")} onCreate={createProject}/>}
+      {projectModal?.kind === "library" && <ProjectLibrary openingId={openingProjectId} openError={openError} onClose={() => dismiss("library")}
         onRemove={removeSavedProject} onOpen={(target) => void openSavedProject(target.id)}
         onOpenAnalysis={(target, analysisId) => void openSavedProject(target.id, true, { analysisId }, "results")}
         onOpenGsea={(target, analysisId, gseaId) => void openSavedProject(target.id, true, { analysisId, gseaId }, "gseaResults")}

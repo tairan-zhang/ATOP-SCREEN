@@ -16,7 +16,7 @@
     "web": "npm --prefix web run dev -- --port 5173 --strictPort",
     "typecheck": "npm --prefix web run typecheck",
     "build:ui": "npm --prefix web run build && npm run build:preload",
-    "build:preload": "npm --prefix web run build:preload",
+    "build:preload": "npm --prefix web run build:preload && node scripts/build-toolbar.cjs",
     "build": "npm run build:ui",
     "start": "electron .",
     "check:version": "node scripts/check-release-version.cjs",
@@ -37,6 +37,7 @@
     "appId": "org.atopscreen.desktop",
     "productName": "ATOP SCREEN",
     "asar": true,
+    "asarUnpack": ["dist/*.node"],
     "files": [
       "dist/**/*",
       "electron/**/*",

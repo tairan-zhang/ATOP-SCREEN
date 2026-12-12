@@ -1,4 +1,4 @@
-import { Select, SelectTrigger, SelectContent, SelectItem } from "../../vendor/beui/components/motion/select";
+import { useId } from "react";
 
 export type SelectFieldProps = {
   label: string;
@@ -13,10 +13,17 @@ export type SelectFieldProps = {
 };
 
 export function SelectField({label, options, optionLabels, placeholder, hint, value, onChange, disabled}: SelectFieldProps) {
-  return <div className="field" role="group" aria-label={label}><span>{label}</span>
-    <Select value={value} onValueChange={onChange} disabled={disabled || !options.length}>
-      <SelectTrigger>{optionLabels?.[value] ?? (value || placeholder || "Choose…")}</SelectTrigger>
-      <SelectContent>{options.map(option => <SelectItem key={option} value={option}>{optionLabels?.[option] ?? option}</SelectItem>)}</SelectContent>
-    </Select>{hint && <small>{hint}</small>}
+  const id = useId();
+  const display = (option: string) => optionLabels && Object.hasOwn(optionLabels, option) ? optionLabels[option] : option;
+  const known = options.includes(value);
+  return <div className="field select-field">
+    <label htmlFor={id}>{label}</label>
+    <select id={id} value={value} onChange={event => onChange(event.currentTarget.value)}
+      title={display(value)} disabled={disabled || !options.length}
+      aria-describedby={hint ? id + "-hint" : undefined}>
+      {!known && <option disabled value={value}>{display(value) || placeholder || "Choose…"}</option>}
+      {options.map(option => <option key={option} value={option}>{display(option)}</option>)}
+    </select>
+    {hint && <small id={id + "-hint"}>{hint}</small>}
   </div>;
 }

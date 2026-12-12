@@ -2,20 +2,20 @@ import { Button } from "../../vendor/glisse/button";
 import { Modal } from "../../vendor/glisse/modal";
 import { useState } from "react";
 import type { Project } from "@atop-screen/ipc-contracts";
-import { fileName } from "../domain/format";
 import { Icon } from "./Icon";
 import { ErrorBanner } from "./WorkspacePrimitives";
 
 function formatDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
 type Removal = { id: string; phase: "confirm" | "removing" } | { id: string; phase: "failed"; message: string };
 
-export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAnalysis, onOpenGsea, projects }: {
+export function ProjectLibrary({ openingId, openError, onClose, onRemove, onOpen, onOpenAnalysis, onOpenGsea, projects }: {
   openingId: string;
+  openError: string;
   onClose: () => void;
   onRemove: (project: Project) => Promise<void>;
   onOpen: (project: Project) => void;
@@ -25,6 +25,7 @@ export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAna
 }) {
   const [removal, setRemoval] = useState<Removal | null>(null);
   const removing = removal?.phase === "removing";
+  const busy = removing || Boolean(openingId);
   const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
 
   async function removeProject(project: Project) {
@@ -49,15 +50,24 @@ export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAna
 
   return (
     <Modal open title="Manage projects" className="project-library-modal" size="md"
-      dismissible={!removing} closeButton={!removing} onOpenChange={next => {if (!next && !removing) onClose();}}>
+      dismissible={!busy} closeButton={!busy}
+      onKeyDownCapture={event => {
+        if (event.key === "Escape" && removal && !busy) {
+          event.preventDefault();
+          setRemoval(null);
+        }
+      }}
+      onOpenChange={next => { if (!next && !busy) onClose(); }}>
       <section className="project-library">
+        {openError && <ErrorBanner message={openError}/>}
+        {openingId && <p role="status">Opening project…</p>}
         <div className="project-library__list">
           {projects.length ? projects.map((project) => {
             const analyses = project.analyses ?? [];
             const expanded = expandedProjectIds.has(project.id);
             const removingProject = removal?.id === project.id ? removal : null;
-            const cannotOpen = removing || openingId === project.id;
-            const cannotRemove = removing || Boolean(openingId);
+            const cannotOpen = busy || Boolean(removal);
+            const cannotRemove = busy || Boolean(removal && !removingProject);
             return <section className={`project-library__group${expanded ? " is-expanded" : ""}`} key={project.id}>
               <article className="project-library__row">
                 <span className="project-library__icon"><Icon name="folder" /></span>
@@ -65,24 +75,25 @@ export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAna
                   
                   <strong>{project.name}</strong>
                   <small>{[project.inputFileName, formatDate(project.updatedAt)].filter(Boolean).join(" · ")}</small>
-                  <small className="project-library__path" title={project.workspacePath}>{fileName(project.workspacePath)}</small>
+                  <small className="project-library__path" title={project.workspacePath}>{project.workspacePath}</small>
                   {analyses.length > 0 && <Button size="sm" icon={<Icon name={expanded ? "chevronDown" : "chevronRight"}/>}
-                    aria-controls={`project-analyses-${project.id}`} aria-expanded={expanded}
+                    aria-controls={expanded ? `project-analyses-${project.id}` : undefined} aria-expanded={expanded}
                     className="project-library__disclosure" onClick={() => toggleProject(project.id)}>
                     {analyses.length} saved {analyses.length === 1 ? "analysis" : "analyses"}
                   </Button>}
                 </div>
                 <div className="project-library__actions">
-                  <Button variant="filled" icon={<Icon name="folder"/>} disabled={cannotOpen} onClick={() => onOpen(project)}>Open project</Button>
+                  <Button aria-label={`Open ${project.name}`} icon={<Icon name="folder"/>} disabled={cannotOpen} onClick={() => onOpen(project)}>Open project</Button>
                   <div className={removingProject ? "project-delete-confirm" : undefined}>
                     {removingProject && <>
-                      <span>Remove from list? Folder files stay.</span>
+                      <span role="status">Remove from this list? Files will stay in the folder.</span>
                       <Button destructive disabled={cannotRemove} onClick={() => void removeProject(project)}>
                         {removingProject.phase === "removing" ? "Removing…" : "Remove"}
                       </Button>
                     </>}
                     <Button
                       icon={removingProject ? undefined : <Icon name="trash"/>}
+                      title={removingProject ? undefined : "Remove from List"}
                       aria-label={removingProject ? undefined : `Remove ${project.name} from the project list`}
                       className={removingProject ? undefined : "project-delete-button"}
                       disabled={removingProject ? removing : cannotRemove}
@@ -98,7 +109,7 @@ export function ProjectLibrary({ openingId, onClose, onRemove, onOpen, onOpenAna
               {expanded ? <div className="project-library__analyses" id={`project-analyses-${project.id}`}>
                 {analyses.length ? analyses.map((analysis) => <article className="project-library__analysis" key={analysis.id}>
                   <div className="project-library__analysis-main"><span className="project-library__branch-icon"><Icon name="flask" size={15} /></span><div><strong>{analysis.name}</strong><small>{analysis.geneRows.toLocaleString()} gene rows · {formatDate(analysis.completedAt ?? project.updatedAt)}</small></div></div>
-                  <div className="project-library__analysis-actions"><Button size="sm" disabled={cannotOpen} onClick={() => onOpenAnalysis(project, analysis.id)}>Open results</Button></div>
+                  <div className="project-library__analysis-actions"><Button size="sm" aria-label={`Open results for ${analysis.name}`} disabled={cannotOpen} onClick={() => onOpenAnalysis(project, analysis.id)}>Open results</Button></div>
                   {analysis.gseaRuns.length > 0 && <div className="project-library__gsea-runs">
                     <div className="project-library__gsea-label">GSEA runs</div>
                     {analysis.gseaRuns.map((run) => <Button size="sm" icon={<Icon name="bar"/>}
