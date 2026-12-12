@@ -30,7 +30,7 @@ export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
   const nameId = useId();
   const canDismiss = phase === "idle";
   const canSubmit = phase === "idle" && Boolean(name.trim() && inspection);
-  const title = !inspection ? "Choose a project folder" : inspection.existing ? "Open project" : "Create project";
+  const title = !inspection ? "Choose Project Folder" : inspection.existing ? "Open Project" : "Create Project";
   const submitLabel = inspection?.existing
     ? (phase === "creating" ? "Opening project…" : "Open Project")
     : (phase === "creating" ? "Creating project…" : "Create Project");
@@ -94,7 +94,7 @@ export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
   if (!inspection && !error) return null;
 
   return (
-    <Modal open title={title} className={inspection || error ? "project-modal" : "project-modal project-modal--compact"}
+    <Modal open title={title} className={inspection ? "project-modal" : "project-modal project-modal--compact"}
       size="md" dismissible={canDismiss} closeButton={false}
       onOpenChange={next => {if (!next && canDismiss) onClose();}}
       footer={<>
@@ -105,7 +105,7 @@ export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
               onClick={() => void chooseFolder()}>Choose Folder…</Button>}
       </>}>
       <form id={formId} className="project-dialog" onSubmit={event => void submit(event)}>
-          {!inspection && <p>Choose an existing project folder or a new folder for your project files and results.</p>}
+          {!inspection && <p>Choose another folder or try again.</p>}
           {inspection && <div className="project-dialog__body">
             <div className="project-folder-field">
               <Icon name="folder" size={18}/>
@@ -122,7 +122,7 @@ export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
               <Input id={nameId} required disabled={phase !== "idle"}
                 ref={nameInput} value={name} onValueChange={setName}/>
             </div>}
-            {!inspection.existing && inspection.hasOtherFiles && <small>Project files will be added to this nonempty folder.</small>}
+            {!inspection.existing && inspection.hasOtherFiles && <small>This folder already contains files. New project files will be added here.</small>}
           </div>}
           {error && <ErrorBanner message={error}/>}
       </form>

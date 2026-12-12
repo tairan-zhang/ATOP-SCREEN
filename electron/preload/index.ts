@@ -2,6 +2,18 @@ import { webUtils, contextBridge, ipcRenderer, type IpcRendererEvent } from "ele
 import type { AnalysisProgress, AtopDesktopApi, MacAppearance, WorkspaceCommand } from "@atop-screen/ipc-contracts";
 import { analysis, events, files, projects } from "../ipc/channels.json";
 
+// Keep the underlying error, without Electron's transport prefix.
+async function invoke(channel: string, ...args: unknown[]) {
+  try {
+    return await ipcRenderer.invoke(channel, ...args);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const prefix = "Error invoking remote method '" + channel + "': ";
+    if (!message.startsWith(prefix)) throw error;
+    throw new Error(message.slice(prefix.length).replace(/^Error: /, ""));
+  }
+}
+
 // Only the isolated preload sees the native File. No path-grant method is exposed.
 const receivers = new Map<string, (file: string | null, error: string) => void>();
 let target: HTMLElement | null = null;
@@ -40,7 +52,7 @@ window.addEventListener("drop", async event => {
   if (data.files.length !== 1) return receive(null, "Drop one file at a time.");
   try {
     const file = webUtils.getPathForFile(data.files[0]);
-    const selected = await ipcRenderer.invoke(files.acceptDrop, kind, file);
+    const selected = await invoke(files.acceptDrop, kind, file);
     if (receive === receivers.get(kind)) receive(selected, "");
   } catch {
     if (receive === receivers.get(kind)) receive(null, "Choose a supported file that is available on this Mac.");
@@ -57,27 +69,27 @@ const bridge = {
         if (receivers.get(kind) === listener) receivers.delete(kind);
       };
     },
-    chooseInputFile: () => ipcRenderer.invoke(files.chooseInputFile),
-    chooseGmtFile: () => ipcRenderer.invoke(files.chooseGmtFile),
-    chooseDirectory: () => ipcRenderer.invoke(files.chooseDirectory),
-    readAssetDataUrl: (filePath) => ipcRenderer.invoke(files.readAssetDataUrl, filePath),
-    readAssetBytes: (filePath) => ipcRenderer.invoke(files.readAssetBytes, filePath),
-    downloadAsset: (filePath) => ipcRenderer.invoke(files.downloadAsset, filePath),
-    downloadArtifacts: (assets, baseName, projectDirectory) => ipcRenderer.invoke(files.downloadArtifacts, assets, baseName, projectDirectory),
+    chooseInputFile: () => invoke(files.chooseInputFile),
+    chooseGmtFile: () => invoke(files.chooseGmtFile),
+    chooseDirectory: () => invoke(files.chooseDirectory),
+    readAssetDataUrl: (filePath) => invoke(files.readAssetDataUrl, filePath),
+    readAssetBytes: (filePath) => invoke(files.readAssetBytes, filePath),
+    downloadAsset: (filePath) => invoke(files.downloadAsset, filePath),
+    downloadArtifacts: (assets, baseName, projectDirectory) => invoke(files.downloadArtifacts, assets, baseName, projectDirectory),
   },
   analysis: {
-    start: (payload) => ipcRenderer.invoke(analysis.start, payload),
-    cancel: (taskId) => ipcRenderer.invoke(analysis.cancel, taskId),
+    start: (payload) => invoke(analysis.start, payload),
+    cancel: (taskId) => invoke(analysis.cancel, taskId),
   },
   projects: {
-    list: () => ipcRenderer.invoke(projects.list),
-    inspectFolder: (folderPath) => ipcRenderer.invoke(projects.inspectFolder, folderPath),
-    create: (payload) => ipcRenderer.invoke(projects.create, payload),
-    open: (projectId, selection) => ipcRenderer.invoke(projects.open, projectId, selection),
-    saveAnalysis: (payload) => ipcRenderer.invoke(projects.saveAnalysis, payload),
-    saveGsea: (payload) => ipcRenderer.invoke(projects.saveGsea, payload),
-    saveVisualization: (payload) => ipcRenderer.invoke(projects.saveVisualization, payload),
-    delete: (projectId) => ipcRenderer.invoke(projects.delete, projectId),
+    list: () => invoke(projects.list),
+    inspectFolder: (folderPath) => invoke(projects.inspectFolder, folderPath),
+    create: (payload) => invoke(projects.create, payload),
+    open: (projectId, selection) => invoke(projects.open, projectId, selection),
+    saveAnalysis: (payload) => invoke(projects.saveAnalysis, payload),
+    saveGsea: (payload) => invoke(projects.saveGsea, payload),
+    saveVisualization: (payload) => invoke(projects.saveVisualization, payload),
+    delete: (projectId) => invoke(projects.delete, projectId),
   },
   setWorkspaceMenu: state => ipcRenderer.send(events.workspaceState, state),
   onAppearance: listener => {

@@ -32,17 +32,17 @@ export function HomeView({ project, analysisReady, onNavigate, onOpen }: HomePro
           <Icon name={action.icon} size={19}/><span>{action.label}</span><Icon name="chevronRight"/>
         </button>)}
       </div>
-      {!analysisReady && <p className="muted">Complete a screen analysis to explore pathways and plot results.</p>}
+      {!analysisReady && <p className="muted">Analyze counts to unlock pathways and plots.</p>}
     </section>
     <section>
       <h3>Saved Analyses</h3>
       {analyses.length ? <div className="project-list">
         {analyses.map(entry => <button type="button" key={entry.id} onClick={() => onOpen(entry.id)}>
           <Icon name="table" size={19}/>
-          <span>{entry.name}<small>{entry.geneRows.toLocaleString()} gene rows · {entry.gseaRuns.length} pathway runs</small></span>
+          <span>{entry.name}<small>{entry.geneRows.toLocaleString()} {entry.geneRows === 1 ? "row" : "rows"} · {entry.gseaRuns.length} pathway {entry.gseaRuns.length === 1 ? "run" : "runs"}</small></span>
           <Icon name="chevronRight"/>
         </button>)}
-      </div> : <p className="muted">Completed analyses will appear here.</p>}
+      </div> : <p className="muted">No saved analyses.</p>}
     </section>
   </div>;
 }

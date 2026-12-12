@@ -86,25 +86,26 @@ export function VisualizationView({
     });
   }
 
-  const prerequisite = !analysis ? "Run Screen analysis before creating a figure."
-    : screenCheckpointMissing ? "Rerun Screen analysis to restore plotting."
+  const prerequisite = !analysis ? "No analysis results available."
+    : screenCheckpointMissing ? "The saved analysis state is unavailable."
     : isSgrna && precomputed ? "Paired sgRNA plots require normalized counts."
     : isPathway && !gsea ? "Run GSEA to plot pathways."
-    : isPathway && pathwayCheckpointMissing ? "Rerun GSEA to restore pathway plotting."
+    : isPathway && pathwayCheckpointMissing ? "The saved pathway state is unavailable."
     : "";
   const numberIssue = plotNumericIssue(numericInputs);
   const issue = prerequisite || (isSgrna && (!targetGene || !condition1Column || !condition2Column || condition1Column === condition2Column)
       ? "Select a gene and two different count columns."
     : plotType === "gsea_running" && pathwayIds.length === 0 ? "Select at least one pathway for the enrichment curve."
     : numberIssue);
-  const problem = (!prerequisite && numberIssue) || error;
+  const problem = error || (!prerequisite && numberIssue);
 
   async function createVisualization() {
+    if (operationBusy || busy) return;
     if (issue) return setError(issue);
     setBusy(true);
     setError("");
     onRenderStart();
-    onProgress("Rendering the selected figure…");
+    onProgress("Creating figure…");
     try {
       await runOperation(async request => {
         const result = await request({ command: "visualize", parameters: {
@@ -116,12 +117,12 @@ export function VisualizationView({
         const pathwayScope = pathwayIds.length ? pathwayIds.slice(0, 2).join("-") : direction;
         const scope = isSgrna ? `gene-${targetGene}` : isPathway ? `pathway-${pathwayScope}` : `genes-${direction}`;
         const artifact = { id: `visualization-${Date.now()}`, title: result.title, downloadLabel: `${plotType}_${scope}`, paths: result.assets };
-        onProgress("Figure rendered. PNG preview is ready.");
+        onProgress("Figure created.");
         await onVisualization(result, artifact);
       });
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : String(requestError));
-      onProgress("Figure rendering stopped with an error");
+      onProgress("Couldn’t create the figure.");
     } finally {
       setBusy(false);
     }
@@ -133,7 +134,7 @@ export function VisualizationView({
     {prerequisite && <Prerequisite>{prerequisite}</Prerequisite>}
     <Card size="compact" className="parameter-card visualization-panel">
       <div className="visualization-settings-grid">
-        <SelectField label="Figure type" onChange={changeType} optionLabels={{ gene_volcano: "Gene volcano", gene_ranking: "Top gene score barplot", gsea_lollipop: "GSEA pathway ranking", gsea_running: "GSEA enrichment curve", sgrna_paired: "sgRNA paired" }} options={plotTypes} value={plotType} />
+        <SelectField label="Figure type" onChange={changeType} optionLabels={{ gene_volcano: "Gene volcano", gene_ranking: "Gene score ranking", gsea_lollipop: "GSEA pathway ranking", gsea_running: "GSEA enrichment curve", sgrna_paired: "sgRNA paired" }} options={plotTypes} value={plotType} />
         {isSgrna && !precomputed ? <>
           <SearchableSelectField disabled={!analysis} label="Target gene" onChange={value => updateField("targetGene", value)} options={geneOptions} placeholder="Select a gene" value={targetGene} />
           <SelectField disabled={!analysis} label="First group" onChange={value => updateField("condition1Column", value)} options={countColumns} placeholder="Select a count column" value={condition1Column} />
@@ -169,18 +170,18 @@ export function VisualizationView({
             <ColorField label="Neutral genes" onChange={value => updateField("colNs", value)} value={colNs} />
           </> : null}
           {plotType === "gene_ranking" ? <>
-            <ColorField label="Shorter-bar color" onChange={value => updateField("gradientLow", value)} value={gradientLow} />
-            <ColorField label="Longer-bar color" onChange={value => updateField("gradientHigh", value)} value={gradientHigh} />
+            <ColorField label="Short bars" onChange={value => updateField("gradientLow", value)} value={gradientLow} />
+            <ColorField label="Long bars" onChange={value => updateField("gradientHigh", value)} value={gradientHigh} />
           </> : null}
           {plotType === "gsea_lollipop" ? <>
-            <ColorField label="Positive pathway color" onChange={value => updateField("positiveColor", value)} value={positiveColor} />
-            <ColorField label="Negative pathway color" onChange={value => updateField("negativeColor", value)} value={negativeColor} />
+            <ColorField label="Positive pathways" onChange={value => updateField("positiveColor", value)} value={positiveColor} />
+            <ColorField label="Negative pathways" onChange={value => updateField("negativeColor", value)} value={negativeColor} />
           </> : null}
-          {plotType === "gsea_running" ? pathwayIds.length ? pathwayIds.map((pathway, index) => <ColorField key={pathway} label={pathway} onChange={color => changePathwayColor(index, color)} value={pathwayColors[index]} />) : <p className="visualization-color-empty">Select a pathway to configure its curve color.</p> : null}
+          {plotType === "gsea_running" ? pathwayIds.length ? pathwayIds.map((pathway, index) => <ColorField key={pathway} label={pathway} onChange={color => changePathwayColor(index, color)} value={pathwayColors[index]} />) : <p className="visualization-color-empty">Select a pathway to edit its color.</p> : null}
           {plotType === "sgrna_paired" ? <>
-            <ColorField label="Condition 1 point color" onChange={value => updateField("condition1Color", value)} value={condition1Color} />
-            <ColorField label="Condition 2 point color" onChange={value => updateField("condition2Color", value)} value={condition2Color} />
-            <ColorField label="Connecting line color" onChange={value => updateField("connectingLineColor", value)} value={connectingLineColor} />
+            <ColorField label="First group points" onChange={value => updateField("condition1Color", value)} value={condition1Color} />
+            <ColorField label="Second group points" onChange={value => updateField("condition2Color", value)} value={condition2Color} />
+            <ColorField label="Connecting line" onChange={value => updateField("connectingLineColor", value)} value={connectingLineColor} />
           </> : null}
         </div>
       </ParameterDisclosure>
@@ -197,11 +198,12 @@ export function VisualizationView({
           </> : null}
         </div>
       </ParameterDisclosure> : null}
-      {isSgrna && !precomputed && !countColumns.length ? <div className="inline-notice"><Icon name="info" size={14} /> No count columns were restored. Reopen this Screen result, then try again.</div> : null}
+      {isSgrna && !prerequisite && !countColumns.length ? <div className="inline-notice"><Icon name="info" size={14} /> No count columns available.</div> : null}
     </Card>
     <Card size="compact" className="parameter-card visualization-panel visualization-output-panel"><header className="visualization-panel__header"><div><h2>Output</h2></div></header>
       <div className="visualization-output-grid">{numberFields("output")}</div>
-      <div className="reference-primary-action"><Button className="primary-button primary-button-large" disabled={disabled} onClick={() => void createVisualization()} type="button">{busy ? <ProcessingIndicator label="Rendering figure…" /> : <><Icon name="image" />Render figure</>}</Button></div>
+      {issue && !prerequisite && !numberIssue && <p role="status">{issue}</p>}
+      <div className="reference-primary-action"><Button className="primary-button primary-button-large" disabled={disabled} onClick={() => void createVisualization()} type="button">{busy ? <ProcessingIndicator label="Creating figure…" /> : <><Icon name="image" />Create Figure</>}</Button></div>
     </Card>
     {problem ? <ErrorBanner message={problem} /> : null}
   </div>;

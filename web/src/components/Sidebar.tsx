@@ -21,7 +21,7 @@ const modules: { id: string; label: string; icon: string; children: ModuleLink[]
   { id: "visualization", label: "Visualization", icon: "image", children: [
     { id: "visual-sgrna", label: "sgRNA", icon: "activity", view: "visualize", plotSection: "sgrna", requiresAnalysis: true },
     { id: "visual-gene", label: "Gene", icon: "scatter", view: "visualize", plotSection: "gene", requiresAnalysis: true },
-    { id: "visual-pathway", label: "Pathway", icon: "bars", view: "visualize", plotSection: "pathway", requiresAnalysis: true },
+    { id: "visual-pathway", label: "Pathway", icon: "bars", view: "visualize", plotSection: "pathway", requiresAnalysis: true, requiresGsea: true },
   ] },
 ];
 
@@ -36,17 +36,19 @@ type Props = {
 export function Sidebar(props: Props) {
   return <GlisseSidebar id="workspace-project-sidebar" collapsible="offcanvas"
     onKeyDown={event => {
-      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
       const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-lg-sidebar-row]:enabled"));
       const index = rows.indexOf(event.target as HTMLElement);
       if (index < 0) return;
       event.preventDefault();
-      rows[index + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 :
+        index + (event.key === "ArrowDown" ? 1 : -1);
+      rows[next]?.focus();
     }}
     aria-label="Project navigation" className="workspace-sidebar" inert={!props.open}>
     <div className="sidebar-window-drag" aria-hidden="true"/>
     <SidebarHeader>
-      <button type="button" className="project-switcher" title="Manage Projects…"
+      <button type="button" className="project-switcher" title={`Manage Projects… — ${props.project.name}`}
         aria-label={`Manage Projects, ${props.project.name}`} onClick={event => props.onOpenLibrary(event.currentTarget)}>
         <Icon name="folder" size={24}/>
         <span><strong>{props.project.name}</strong><small>Projects</small></span>
@@ -62,7 +64,7 @@ export function Sidebar(props: Props) {
         <SidebarGroupContent><SidebarMenu>
           {group.children.map(item => <SidebarMenuItem key={item.id}>
             <SidebarMenuButton
-              aria-label={group.label + ", " + item.label}
+              aria-label={item.view === "visualize" ? item.label + " plots" : item.label}
               title={item.requiresAnalysis && !props.analysis ? "Complete a screen analysis first" :
                 item.requiresGsea && !props.gsea ? "Complete pathway enrichment first" : undefined}
               disabled={Boolean(item.requiresAnalysis && !props.analysis || item.requiresGsea && !props.gsea)}
@@ -80,7 +82,7 @@ export function Sidebar(props: Props) {
             <SidebarMenuButton title={item.name} onClick={() => props.onOpenAnalysis(item.id)}><Icon name="flask"/><span>{item.name}</span></SidebarMenuButton>
             {item.gseaRuns.length > 0 && <SidebarMenuSub>
               {item.gseaRuns.map(run => <SidebarMenuSubItem key={run.id}>
-                <SidebarMenuSubButton onClick={() => props.onOpenGsea(item.id, run.id)}>
+                <SidebarMenuSubButton title={run.name} onClick={() => props.onOpenGsea(item.id, run.id)}>
                   <Icon name="bar"/><span>{run.name}</span>
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>)}

@@ -13,13 +13,13 @@ async function requestAnalysis(payload: AnalysisRequest): Promise<AnalysisRespon
   if (payload.command === "health") {
     return {
       status: "browser",
-      rVersion: "Open the Electron desktop shell to connect the R runtime",
+      rVersion: "Open ATOP SCREEN to connect to R.",
       loadedModules: [],
       functions: {},
       packages: {},
     };
   }
-  throw new Error("The ATOP analysis runtime is available from the Electron desktop shell.");
+  throw new Error("Open ATOP SCREEN to run an analysis.");
 }
 
 export const desktopApi = {
@@ -44,22 +44,22 @@ export const desktopApi = {
   },
 
   async readAssetDataUrl(filePath: string) {
-    if (!window.atop) throw new Error("Preview files are available from the Electron desktop shell.");
+    if (!window.atop) throw new Error("Open ATOP SCREEN to preview files.");
     return window.atop.files.readAssetDataUrl(filePath);
   },
 
   async readAssetBytes(filePath: string) {
-    if (!window.atop) throw new Error("Preview files are available from the Electron desktop shell.");
+    if (!window.atop) throw new Error("Open ATOP SCREEN to preview files.");
     return window.atop.files.readAssetBytes(filePath);
   },
 
   async downloadAsset(filePath: string) {
-    if (!window.atop) throw new Error("Figure downloads are available from the Electron desktop shell.");
+    if (!window.atop) throw new Error("Open ATOP SCREEN to export figures.");
     return window.atop.files.downloadAsset(filePath);
   },
 
   async downloadArtifacts(paths: FigureAssets, baseName: string, projectDirectory?: string) {
-    if (!window.atop) throw new Error("Figure downloads are available from the Electron desktop shell.");
+    if (!window.atop) throw new Error("Open ATOP SCREEN to export figures.");
     return window.atop.files.downloadArtifacts(paths, baseName, projectDirectory);
   },
 
@@ -74,31 +74,31 @@ export const desktopApi = {
       return window.atop?.projects.list() ?? [];
     },
     async inspectFolder(folderPath) {
-      if (!window.atop) throw new Error("Projects are saved by the Electron desktop shell.");
+      if (!window.atop) throw new Error("Open ATOP SCREEN to manage projects.");
       return window.atop.projects.inspectFolder(folderPath);
     },
     async create(payload) {
-      if (!window.atop) throw new Error("Projects are saved by the Electron desktop shell.");
+      if (!window.atop) throw new Error("Open ATOP SCREEN to manage projects.");
       return window.atop.projects.create(payload);
     },
     async open(projectId, selection) {
-      if (!window.atop) throw new Error("Projects are saved by the Electron desktop shell.");
+      if (!window.atop) throw new Error("Open ATOP SCREEN to manage projects.");
       return window.atop.projects.open(projectId, selection);
     },
     async saveAnalysis(payload) {
-      if (!window.atop) throw new Error("Projects are saved by the Electron desktop shell.");
+      if (!window.atop) throw new Error("Open ATOP SCREEN to manage projects.");
       return window.atop.projects.saveAnalysis(payload);
     },
     async saveGsea(payload) {
-      if (!window.atop) throw new Error("Projects are saved by the Electron desktop shell.");
+      if (!window.atop) throw new Error("Open ATOP SCREEN to manage projects.");
       return window.atop.projects.saveGsea(payload);
     },
     async saveVisualization(payload) {
-      if (!window.atop) throw new Error("Projects are saved by the Electron desktop shell.");
+      if (!window.atop) throw new Error("Open ATOP SCREEN to manage projects.");
       return window.atop.projects.saveVisualization(payload);
     },
     async delete(projectId) {
-      if (!window.atop) throw new Error("Projects are saved by the Electron desktop shell.");
+      if (!window.atop) throw new Error("Open ATOP SCREEN to manage projects.");
       return window.atop.projects.delete(projectId);
     },
   } satisfies ProjectsApi,

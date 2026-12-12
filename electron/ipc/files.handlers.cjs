@@ -15,7 +15,7 @@ function registerFileHandlers({ ipcMain, dialog, getWindow, fileAccess, figureFi
   });
   ipcMain.handle(files.chooseInputFile, async () => {
     const result = await dialog.showOpenDialog(getWindow(), {
-      title: "Select a CRISPR screen file",
+      title: "Choose Data File",
       properties: ["openFile"],
       filters: [
         { name: "Screen data", extensions: screenExtensions },
@@ -27,7 +27,7 @@ function registerFileHandlers({ ipcMain, dialog, getWindow, fileAccess, figureFi
 
   ipcMain.handle(files.chooseGmtFile, async () => {
     const result = await dialog.showOpenDialog(getWindow(), {
-      title: "Select a GMT gene-set file",
+      title: "Choose GMT File",
       properties: ["openFile"],
       filters: [
         { name: "Gene-set files", extensions: ["gmt"] },
@@ -39,7 +39,7 @@ function registerFileHandlers({ ipcMain, dialog, getWindow, fileAccess, figureFi
 
   ipcMain.handle(files.chooseDirectory, async () => {
     const result = await dialog.showOpenDialog(getWindow(), {
-      title: "Choose a project folder",
+      title: "Choose Project Folder",
       properties: ["openDirectory", "createDirectory"],
     });
     return fileAccess.grantSelection("project", selectedPath(result));
@@ -71,20 +71,22 @@ function registerFileHandlers({ ipcMain, dialog, getWindow, fileAccess, figureFi
     const exportFiles = figureFiles.prepareExport(assets, baseName, requestedProjectDirectory);
     const { projectDirectory, formats } = exportFiles;
     const formatLabel = new Intl.ListFormat("en").format(formats.map(format => format.toUpperCase()));
-    const cancelId = projectDirectory ? 2 : 1;
-    const confirmation = await dialog.showMessageBox(getWindow(), {
-      type: "question",
-      buttons: projectDirectory ? ["Save to project", "Choose another folder", "Cancel"] : ["Choose folder", "Cancel"],
-      defaultId: 0,
-      cancelId,
-      message: projectDirectory ? `Save ${formatLabel} to this project?` : `Choose a folder for ${formatLabel}`,
-      detail: projectDirectory || "The figure will be saved to the folder you choose.",
-    });
-    if (confirmation.response === cancelId) return [];
-    if (confirmation.response === 0 && projectDirectory) return exportFiles.saveTo(projectDirectory);
+    if (projectDirectory) {
+      const { response } = await dialog.showMessageBox(getWindow(), {
+        type: "question",
+        buttons: ["Export to Project", "Choose Folder…", "Cancel"],
+        defaultId: 0,
+        cancelId: 2,
+        message: `Export ${formatLabel} to this project?`,
+        detail: projectDirectory,
+      });
+      if (response === 0) return exportFiles.saveTo(projectDirectory);
+      if (response !== 1) return [];
+    }
 
     const result = await dialog.showOpenDialog(getWindow(), {
-      title: `Choose a folder for ${formatLabel}`,
+      title: `Export ${formatLabel}`,
+      buttonLabel: "Export",
       properties: ["openDirectory", "createDirectory"],
     });
     const directory = selectedPath(result);

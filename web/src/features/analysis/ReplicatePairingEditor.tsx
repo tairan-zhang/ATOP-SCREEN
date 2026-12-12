@@ -58,9 +58,9 @@ export function ReplicatePairingEditor({ control, disabled = false, onControlCha
       onDragEnd={() => { setDragged(null); setDropTarget(null); }}>
       <span className="pair-name" title={column}>{column}</span>
       <div className="pair-actions">
-        <Button variant="ghost" type="button" aria-label={`Move ${column} up`} disabled={disabled || index === 0} onClick={() => move(group,index,index-1)}><Icon name="arrowUp" size={12}/></Button>
-        <Button variant="ghost" type="button" aria-label={`Move ${column} down`} disabled={disabled || index === values.length-1} onClick={() => move(group,index,index+1)}><Icon name="chevronDown" size={12}/></Button>
-        <Button variant="ghost" type="button" aria-label={`Remove ${column}`} disabled={disabled} onClick={() => updateGroup(group,values.filter(v => v !== column))}><Icon name="close" size={12}/></Button>
+        <Button variant="ghost" type="button" title="Move Up" aria-label={`Move ${column} up`} disabled={disabled || index === 0} onClick={() => move(group,index,index-1)}><Icon name="arrowUp" size={12}/></Button>
+        <Button variant="ghost" type="button" title="Move Down" aria-label={`Move ${column} down`} disabled={disabled || index === values.length-1} onClick={() => move(group,index,index+1)}><Icon name="arrowDown" size={12}/></Button>
+        <Button variant="ghost" type="button" title="Remove" aria-label={`Remove ${column}`} disabled={disabled} onClick={() => updateGroup(group,values.filter(v => v !== column))}><Icon name="close" size={12}/></Button>
       </div>
     </div>;
   }

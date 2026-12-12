@@ -27,7 +27,7 @@ export function NcsCharts({ analysis, view }: { analysis: ProcessResult; view: N
   const svg = result?.status === "ready" ? result.charts.get(view) : undefined;
   return <section>
     {result?.status === "error" ? <p role="alert">{result.error}</p> :
-      result?.status === "empty" ? <p role="status">NCS data are unavailable for this run.</p> :
+      result?.status === "empty" ? <p role="status">No NCS data for this run.</p> :
       svg ? <img className="ncs-chart" alt={ncsViewTitles[view]} src={"data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg)}/> :
       <p role="status">Preparing NCS plots…</p>}
   </section>;

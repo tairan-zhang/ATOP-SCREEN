@@ -123,7 +123,7 @@ export function requireSavedResultSource(
   source: "screen" | "gsea",
 ) {
   const { project, activeAnalysisId: analysisId, screenResultFile, gseaResultFile } = workspace;
-  if (!analysisId || !screenResultFile) throw new Error("Save the source Screen analysis first.");
+  if (!analysisId || !screenResultFile) throw new Error("Save the source analysis first.");
   const screen = { projectId: project.id, analysisId, screenResultFile };
   if (source === "screen") return screen;
   if (!gseaResultFile) throw new Error("Save the source GSEA results first.");
@@ -160,13 +160,13 @@ export async function resolveSelectedWorkspace(
     }
     const checkpointErrors = Array.from(new Set(Object.values(restored.checkpointErrors ?? {}))).join(" ");
     if (opened.workspace.gsea && !opened.workspace.screenResultFile) {
-      restoreError = "Saved pathway results opened. The source screen revision is unavailable.";
+      restoreError = "Pathway results opened. The original analysis is unavailable.";
     } else if (checkpointErrors) {
       restoreError = checkpointErrors;
     } else if (opened.workspace.analysis && !restored.analysis) {
-      restoreError = "Saved Screen tables opened. The Screen checkpoint is unavailable.";
+      restoreError = "Saved tables opened. The analysis state is unavailable.";
     } else if (opened.workspace.gsea && !restored.gsea) {
-      restoreError = "Saved pathway tables opened. The GSEA checkpoint is unavailable.";
+      restoreError = "Saved pathway tables opened. The GSEA state is unavailable.";
     }
   } catch (error) {
     restoreError = error instanceof Error ? error.message : String(error);

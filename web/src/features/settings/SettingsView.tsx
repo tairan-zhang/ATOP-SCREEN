@@ -50,14 +50,14 @@ export function SettingsView({ health, onRefresh, setTheme, theme }: Props) {
       </section>
       <section className="settings-card" aria-busy={checking}>
         <header className="result-summary-top">
-          <h2 role="status">{checking ? "Checking R…" : runtimeTitle}</h2>
+          <h2>{runtimeTitle}</h2>
           <Button variant="secondary" disabled={checking} onClick={onRefresh} type="button">
             {checking ? (
               <ProcessingIndicator label="Checking R…" />
             ) : (
               <>
                 <Icon name="refresh" />
-                Refresh
+                Check R
               </>
             )}
           </Button>
@@ -65,22 +65,28 @@ export function SettingsView({ health, onRefresh, setTheme, theme }: Props) {
         {health.phase === "failed" ? (
           <ErrorBanner message={health.message} />
         ) : (
-          <dl className="settings-grid">
-            <SettingRow
-              label="Desktop shell"
-              value={
-                desktopApi.isDesktop()
-                  ? `Electron · ${desktopApi.platform() === "darwin" ? "macOS" : desktopApi.platform()}`
-                  : "Browser preview"
-              }
-            />
-            <SettingRow label="R version" value={result?.rVersion ?? "Not checked"} />
-            <SettingRow label="Loaded modules" value={result?.loadedModules?.join(", ") || "Not loaded"} />
-            <SettingRow
-              label="Analysis functions"
-              value={functions ? functions.join(", ") || "Unavailable" : "Not checked"}
-            />
-          </dl>
+          <details className="runtime-details">
+            <summary>Runtime Details</summary>
+            <dl className="settings-grid">
+              <SettingRow
+                label="Platform"
+                value={
+                  desktopApi.isDesktop()
+                    ? `Electron · ${desktopApi.platform() === "darwin" ? "macOS" : desktopApi.platform()}`
+                    : "Browser preview"
+                }
+              />
+              <SettingRow
+                label="R version"
+                value={result?.rVersion?.replace(/^R version /, "") ?? "Not checked"}
+              />
+              <SettingRow label="Loaded modules" value={result?.loadedModules?.join(", ") || "Not loaded"} />
+              <SettingRow
+                label="Analysis functions"
+                value={functions ? functions.join(", ") || "Unavailable" : "Not checked"}
+              />
+            </dl>
+          </details>
         )}
       </section>
     </div>

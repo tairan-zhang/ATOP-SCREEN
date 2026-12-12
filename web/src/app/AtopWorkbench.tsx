@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SidebarInset, SidebarProvider } from "../../vendor/glisse/sidebar";
 import { ParameterPane } from "../components/ParameterPane";
 import { DataTable, FindRowsButton } from "../components/DataTable";
@@ -31,14 +31,19 @@ import { createProjectCatalog, createProjectModalActions, createProjectResultSav
 import { completeAnalysisPage, navigatePage, type WorkbenchPage } from "./workbench-page";
 
 const pageTitles: Record<View, string> = {
-  home: "Project Overview", analysis: "Screen analysis", gsea: "Pathway enrichment", gseaResults: "Pathway results",
-  visualize: "Visualization studio", results: "Screen results", settings: "Settings",
+  home: "Project Overview", analysis: "Analyze Counts", gsea: "Enrich Pathways", gseaResults: "Pathway Results",
+  visualize: "Visualization", results: "Screen Results", settings: "Settings",
 };
 const plotTitles: Record<PlotSection, string> = {gene: "Gene plots", sgrna: "sgRNA plots", pathway: "Pathway plots"};
 const analysisRequiredViews = new Set<View>(["gsea", "visualize", "results"]);
 
 function newHistoryEntry(label: string, detail: string, view: View): HistoryEntry {
   return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, label, detail, view, createdAt: new Date().toISOString() };
+}
+
+function focusWorkspaceControl(id: string) {
+  const trigger = document.querySelector<HTMLElement>(`button[aria-controls="${id}"]`);
+  (trigger ?? document.getElementById("workspace-content"))?.focus({ preventScroll: true });
 }
 
 export function AtopWorkbench() {
@@ -165,7 +170,7 @@ export function AtopWorkbench() {
     if (!desktopApi.isDesktop()) return;
     setOpenError("");
     const opening = selection.beginOpen(projectId);
-    setProgress("Opening the saved project…");
+    setProgress("Opening project…");
     try {
       const resolved = await resolveSelectedWorkspace(
         opening.isCurrent,
@@ -219,7 +224,7 @@ export function AtopWorkbench() {
       showChooser(document.activeElement instanceof HTMLElement ? document.activeElement : undefined);
       return;
     }
-    if (analysisRequiredViews.has(nextView) && !analysis) { setProgress("Complete Screen Analysis first"); return; }
+    if (analysisRequiredViews.has(nextView) && !analysis) { setProgress("Complete a screen analysis first."); return; }
     setPage(current => navigatePage(current, nextView, section));
   }, [analysis, project.workspacePath, showChooser]);
 
@@ -240,7 +245,7 @@ export function AtopWorkbench() {
   const startNewAnalysis = useCallback(() => {
     if (!project.workspacePath) {
       showChooser();
-      setProgress("Choose a project folder before adding a Screen analysis.");
+      setProgress("Choose a project folder to begin");
       return;
     }
     resetWorkspace(project, history);
@@ -248,7 +253,7 @@ export function AtopWorkbench() {
   }, [project, history, resetWorkspace, showChooser]);
 
   async function createProject({ name, rootPath, expectedProjectId }: ProjectDraft) {
-    if (!rootPath) throw new Error("Choose a project folder before continuing.");
+    if (!rootPath) throw new Error("Choose a project folder.");
     if (desktopApi.isDesktop()) {
       const isRequested = selection.captureIntent();
       const created = await desktopApi.projects.create({ name, folderPath: rootPath, expectedProjectId });
@@ -281,7 +286,7 @@ export function AtopWorkbench() {
     const isLatest = screenSelection.begin();
     const canPublish = () => scope.isCurrent() && isLatest();
     setScreenFileState({ reading: true, error: "" });
-    setProgress("Reading columns and previewing the selected file…");
+    setProgress("Reading file…");
     try {
       const inspected = await desktopApi.request({ command: "inspect_file", path, expectedInputSha256 });
       if (!canPublish()) return;
@@ -291,7 +296,7 @@ export function AtopWorkbench() {
     } catch (error) {
       if (!canPublish()) return;
       setScreenFileState({ reading: false, error: error instanceof Error ? error.message : String(error) });
-      if (scope.canInteract()) setProgress("Unable to inspect this file");
+      if (scope.canInteract()) setProgress("Couldn’t read the file.");
     }
   }, [screenSelection, selection]);
 
@@ -339,7 +344,7 @@ export function AtopWorkbench() {
       return;
     }
     await saveProjectResult(workspaceScope, {
-      pending: "Saving analysis into the project workspace…",
+      pending: "Saving analysis…",
       persist: () => desktopApi.projects.saveAnalysis({
         projectId: project.id, analysisId: activeAnalysisId || undefined, sourcePath: metadata.sourcePath,
         inspection: inputPreview ? undefined : computedInspection, analysis: result, analysisName: metadata.analysisName,
@@ -359,7 +364,7 @@ export function AtopWorkbench() {
         setScreenDraft(current => current === computedDraft ? null : current);
       },
       success: "Analysis saved.",
-      failure: "Analysis completed, but project saving failed",
+      failure: "Analysis complete. Couldn’t save results",
     });
   }
 
@@ -384,7 +389,7 @@ export function AtopWorkbench() {
     }
     if (!desktopApi.isDesktop()) return;
     await saveProjectResult(workspaceScope, {
-      pending: "Saving GSEA output into the project workspace…",
+      pending: "Saving pathway results…",
       persist: () => desktopApi.projects.saveGsea({
         ...requireSavedResultSource(workspace, "screen"), gseaId: activeGseaId || undefined,
         gsea: result, gmtPath: metadata.gmtPath, config: metadata.config, historyEntry,
@@ -399,7 +404,7 @@ export function AtopWorkbench() {
           : current);
       },
       success: "GSEA results saved.",
-      failure: "GSEA completed, but project saving failed",
+      failure: "GSEA complete. Couldn’t save results",
     });
   }
 
@@ -426,7 +431,7 @@ export function AtopWorkbench() {
         visualization: saved.visualization, artifact: saved.artifact ?? nextArtifact,
       })),
       success: "Figure saved.",
-      failure: "Figure rendered, but project saving failed",
+      failure: "Figure created. Couldn’t save it",
     });
   }
 
@@ -436,7 +441,7 @@ export function AtopWorkbench() {
     catalog.refreshAfterChange();
     if (!isCurrentWorkspace()) return;
     if (target.id !== project.id) {
-      if (canInteract()) setProgress("Project removed from the list.");
+      if (canInteract()) setProgress("Project removed from the list. Files are unchanged.");
       return;
     }
     resetWorkspace(defaultProject);
@@ -466,7 +471,20 @@ export function AtopWorkbench() {
   const onWorkspaceProgress = (message: string) => { if (canInteract()) setProgress(message); };
   const [inspectorHidden, setInspectorHidden] = useState(false);
   const importing = view === "analysis" && !draft.inspection;
-  useEffect(() => setInspectorHidden(false), [view, project.id, importing]);
+  const inspectorScrollPending = useRef(false);
+  useLayoutEffect(() => {
+    document.getElementById("workspace-content")?.scrollTo(0, 0);
+    inspectorScrollPending.current = true;
+    setInspectorHidden(false);
+  }, [view, plotSection, project.id, activeAnalysisId, activeGseaId, importing]);
+  // A hidden pane has no scroll box. Reset it after reveal, but keep the
+  // scroll position when the same inspector is toggled off and back on.
+  useLayoutEffect(() => {
+    if (!inspectorHidden && inspectorScrollPending.current) {
+      document.querySelector("#parameter-pane .parameter-scroll")?.scrollTo(0, 0);
+      inspectorScrollPending.current = false;
+    }
+  });
   const pathwayModule = view === "gsea" || view === "gseaResults";
   const analysisName = project.analyses?.find(item => item.id === activeAnalysisId)?.name ?? project.name;
   const noProject = desktopApi.isDesktop() && !project.workspacePath;
@@ -492,7 +510,7 @@ export function AtopWorkbench() {
   const hasInspector = Boolean(parameters) && !importing;
   const toggleInspector = useCallback(() => {
     if (document.activeElement?.closest("#parameter-pane")) {
-      document.querySelector<HTMLButtonElement>('[aria-controls="parameter-pane"]')?.focus();
+      focusWorkspaceControl("parameter-pane");
     }
     setInspectorHidden(hidden => !hidden);
   }, []);
@@ -500,7 +518,7 @@ export function AtopWorkbench() {
   const previewAvailable = view === "visualize" || (!importing && view !== "home" && view !== "settings" && Boolean(previewFigure?.artifact));
   const toggleSidebar = useCallback(() => {
     if (document.activeElement?.closest(".workspace-sidebar")) {
-      document.querySelector<HTMLButtonElement>('[aria-controls="workspace-project-sidebar"]')?.focus();
+      focusWorkspaceControl("workspace-project-sidebar");
     }
     setSidebarCollapsed(hidden => !hidden);
   }, []);
@@ -586,7 +604,7 @@ export function AtopWorkbench() {
           onToggleSidebar={toggleSidebar} onTogglePreview={previewAvailable ? togglePreview : undefined} />}
         <div className="product-surface">
           <div className="workspace-main" inert={Boolean(openingProjectId)}>
-            <div id="workspace-content" className="result-canvas" role="region" aria-label={artifactOpen && previewAvailable ? "Figure" : pageTitle}>{content}</div>
+            <div id="workspace-content" className="result-canvas" tabIndex={-1} role="region" aria-label={artifactOpen && previewAvailable ? "Figure" : pageTitle}>{content}</div>
           </div>
           {hasInspector && <ParameterPane hidden={inspectorHidden} inert={Boolean(openingProjectId)}>{parameters}</ParameterPane>}
         </div>
@@ -594,7 +612,7 @@ export function AtopWorkbench() {
           <footer role="status" className="screen-status" title={progress}>{progress}</footer>}
       </SidebarInset>
       {projectModal?.kind === "chooser" && <ProjectDialog onClose={() => dismiss("chooser")} onCreate={createProject}/>}
-      {projectModal?.kind === "library" && <ProjectLibrary openingId={openingProjectId} openError={openError} onClose={() => dismiss("library")}
+      {projectModal?.kind === "library" && <ProjectLibrary openingId={openingProjectId} openError={openError} onClose={() => dismiss("library")} onChoose={() => showChooser(projectModal.trigger)}
         onRemove={removeSavedProject} onOpen={(target) => void openSavedProject(target.id)}
         onOpenAnalysis={(target, analysisId) => void openSavedProject(target.id, true, { analysisId }, "results")}
         onOpenGsea={(target, analysisId, gseaId) => void openSavedProject(target.id, true, { analysisId, gseaId }, "gseaResults")}

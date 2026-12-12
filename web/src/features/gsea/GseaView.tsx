@@ -33,8 +33,8 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
     clp_min_gene_set_size: minSize, max_gene_set_size: maxSize, clp_by: algorithm } = config;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const screenIssue = !analysis ? "Run Screen analysis before enrichment."
-    : screenCheckpointMissing ? "Rerun Screen analysis to restore enrichment." : "";
+  const screenIssue = !analysis ? "Complete a screen analysis first."
+    : screenCheckpointMissing ? "The saved analysis state is unavailable." : "";
   const settingsIssue = gseaSettingsIssue(config);
 
   function updateConfig<K extends keyof GseaDraft["config"]>(field: K, value: GseaDraft["config"][K]) {
@@ -64,10 +64,11 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
   }
 
   function browserGmt(event: ChangeEvent<HTMLInputElement>) {
-    if (event.target.files?.[0]) setError("Open the GMT file in the ATOP-SCREEN desktop app to run enrichment.");
+    if (event.target.files?.[0]) setError("Open the file in ATOP SCREEN.");
   }
 
   async function runGsea() {
+    if (busy || operationBusy) return;
     if (screenIssue) {
       setError(screenIssue);
       return;
@@ -79,16 +80,16 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
     if (settingsIssue) return;
     setBusy(true);
     setError("");
-    onProgress("Running clusterProfiler GSEA…");
+    onProgress("Running GSEA…");
     try {
       await runOperation(async request => {
         const result = await request({ command: "gsea", gmtPath, expectedInputSha256, parameters: config });
-        onProgress("GSEA completed. Pathway results are available.");
+        onProgress("GSEA complete.");
         await onGsea(result, { gmtPath, config });
       });
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : String(requestError));
-      onProgress("GSEA stopped with an error");
+      onProgress("GSEA failed.");
     } finally {
       setBusy(false);
     }
@@ -106,6 +107,7 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
           </Button>
           <input accept=".gmt" hidden onChange={browserGmt} ref={fileInput} type="file" />
         </div>
+        {!gmtPath && allowDrop && <small>Drop a GMT file on the file chooser.</small>}
         <ParameterDisclosure label="GSEA parameters"><div className="field-grid">
           <SelectField label="Algorithm" value={algorithm} options={["multilevel", "permute"]} optionLabels={{multilevel:"Multilevel",permute:"Permutation"}} onChange={value => updateConfig("clp_by", value)} />
           <NumberField label="Permutation seed" max={rIntegerMax} value={seed} onChange={value => updateConfig("permutation_seed", value)}/>
@@ -125,7 +127,7 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
 
 export function GseaResultsView({ gsea }: { gsea: GseaResult | null }) {
   const [preferred, setDirection] = useState<"positive" | "negative">("positive");
-  if (!gsea) return <Prerequisite>Run GSEA to see pathway results.</Prerequisite>;
+  if (!gsea) return <Prerequisite>No pathway results yet.</Prerequisite>;
   const alternate = preferred === "positive" ? "negative" : "positive";
   const direction = gsea[preferred].length || !gsea[alternate].length ? preferred : alternate;
   return <section className="results-table-panel">

@@ -30,7 +30,7 @@ function outputs(analysis: ProcessResult): Output[] {
 export function ResultsView({ analysis, tab, chart, onTab, onChart }: ResultProps & {
   onTab: (id: string) => void; onChart: (id: NcsView) => void;
 }) {
-  if (!analysis) return <Prerequisite>Run screen analysis to see results.</Prerequisite>;
+  if (!analysis) return <Prerequisite>No screen results yet.</Prerequisite>;
   const items = outputs(analysis);
   const active = items.find(item => item.id === tab) ?? items[0];
   const { mageck } = analysis.summary.parameters;

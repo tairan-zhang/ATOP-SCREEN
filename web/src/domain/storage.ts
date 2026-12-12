@@ -6,6 +6,7 @@ export const storageKeys = {
   parameterWidth: "atop-screen.parameterWidth",
   sidebarHidden: "atop-screen.sidebarHidden",
   theme: "atop-screen.theme",
+  rowsPerPage: "atop-screen.rowsPerPage",
 };
 
 export const defaultProject: Project = {

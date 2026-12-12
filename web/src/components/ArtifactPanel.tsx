@@ -36,11 +36,14 @@ function FigurePanel({ artifact, projectName, projectPath }: ArtifactPanelProps)
   const [candidates] = useState(() => previewFormats.map(format => artifact?.paths[format])
     .filter((file): file is string => Boolean(file)));
   const [preview, setPreview] = useState<Preview>(() => ({ kind: candidates.length ? "loading" : "unavailable" }));
+  const [attempt, setAttempt] = useState(0);
+  const [exported, setExported] = useState<string[]>([]);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
 
   useEffect(() => {
     if (!candidates.length) return;
+    setPreview({ kind: "loading" });
     let cancelled = false;
     let objectUrl = "";
 
@@ -75,14 +78,16 @@ function FigurePanel({ artifact, projectName, projectPath }: ArtifactPanelProps)
       cancelled = true;
       releaseUrl();
     };
-  }, [candidates]);
+  }, [candidates, attempt]);
 
   async function downloadArtifactSet() {
     if (!artifact || downloading) return;
     setDownloading(true);
     setDownloadError("");
+    setExported([]);
     try {
-      await desktopApi.downloadArtifacts(artifact.paths, `${projectName}_${artifact.downloadLabel || artifact.title}_${downloadTimestamp()}`, projectPath);
+      const files = await desktopApi.downloadArtifacts(artifact.paths, `${projectName}_${artifact.downloadLabel || artifact.title}_${downloadTimestamp()}`, projectPath);
+      setExported(files);
     } catch (reason) {
       setDownloadError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -92,19 +97,27 @@ function FigurePanel({ artifact, projectName, projectPath }: ArtifactPanelProps)
 
   return <section className="figure-output" aria-label="Figure preview">
     <header className="canvas-heading artifact-action-bar">
-      <Icon name="image"/><h2>Figure preview</h2>
+      <Icon name="image"/><h2 title={artifact?.title}>{artifact?.title || "Figure Preview"}</h2>
       {exportFormats.some(format => artifact?.paths[format]) && <Button variant="secondary" aria-label="Export Figure…"
         title="Export Figure…" disabled={downloading} onClick={() => void downloadArtifactSet()} type="button">
-        <Icon name="download" size={14}/>{downloading ? "Saving…" : "Export…"}
+        <Icon name="download" size={14}/>{downloading ? "Exporting…" : "Export Figure…"}
       </Button>}
     </header>
     {downloadError && <ErrorBanner message={downloadError}/>}
+    {!!exported.length && <div className="export-confirmation" role="status">
+      <Icon name="check"/>
+      <span>Exported {exported.length === 1 ? "1 file" : exported.length + " files"} to </span>
+      <span title={exported.join("\n")}>{exported[0].replace(/[^/\\]+$/, "")}</span>
+    </div>}
     <div className="artifact-body">
-      {!artifact ? <div className="artifact-empty"><Icon name="image" size={28}/><span>Render a figure to preview it.</span></div> :
+      {!artifact ? <div className="artifact-empty"><Icon name="image" size={28}/><span>No figure to preview.</span></div> :
         preview.kind === "loading" ? <ProcessingIndicator label="Loading preview…"/> :
-        preview.kind === "failed" ? <ErrorBanner message={preview.message}/> :
-        preview.kind === "ready" ? <div className="image-preview"><img alt={artifact.title} src={preview.url}/></div> :
-        <div className="artifact-empty">Figure preview unavailable</div>}
+        preview.kind === "failed" ? <div className="preview-failure">
+          <ErrorBanner message={preview.message}/>
+          <Button variant="secondary" type="button" onClick={() => setAttempt(current => current + 1)}>Retry Preview</Button>
+        </div> :
+        preview.kind === "ready" ? <div className="image-preview"><img alt={artifact.title || "Figure preview"} src={preview.url}/></div> :
+        <div className="artifact-empty">Preview unavailable.</div>}
     </div>
   </section>;
 }

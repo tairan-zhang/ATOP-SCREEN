@@ -1,6 +1,7 @@
 import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { clamp, formatValue } from "../domain/format";
+import { readStorage, storageKeys, writeStorage } from "../domain/storage";
 import { Icon } from "./Icon";
 
 type Row = Record<string, unknown>;
@@ -8,6 +9,13 @@ type Sort = { key: string; direction: "ascending" | "descending" };
 const noRows: Row[] = [];
 const rowHeight = 30;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+const pageSizes = [10, 25, 50, 100, 0];
+
+function savedPageSize() {
+  const size = readStorage(storageKeys.rowsPerPage, 50);
+  return pageSizes.includes(size) ? size : 50;
+}
 
 export function FindRowsButton() {
   return (
@@ -89,9 +97,29 @@ export function DataTable({
     });
   }, [filtered, sort]);
   const scroll = useRef<HTMLDivElement>(null);
-  const virtual = ordered.length > 250;
+  const [pageSize, setPageSize] = useState(savedPageSize);
+  const [requestedPage, setPage] = useState(1);
+  const total = ordered.length;
+  const limit = pageSize || Math.max(total, 1);
+  const pages = Math.max(1, Math.ceil(total / limit));
+  const page = Math.min(requestedPage, pages);
+  const offset = (page - 1) * limit;
+  const count = Math.min(limit, total - offset);
+  const virtual = count > 250;
+  const jumpToPage = (field: HTMLInputElement) => {
+    const text = field.value.trim();
+    const next = /^\d+$/.test(text) ? clamp(Number(text), 1, pages) : page;
+    field.value = String(next);
+    setPage(next);
+  };
+  const changeSize = (size: number) => {
+    setPageSize(size);
+    setPage(size ? Math.floor(offset / size) + 1 : 1);
+    writeStorage(storageKeys.rowsPerPage, size);
+  };
+  useLayoutEffect(() => setPage(1), [ordered]);
   const viewport = useVirtualizer({
-    count: ordered.length,
+    count,
     enabled: virtual,
     getScrollElement: () => scroll.current,
     estimateSize: () => rowHeight,
@@ -100,7 +128,7 @@ export function DataTable({
   });
   useLayoutEffect(() => {
     if (scroll.current) scroll.current.scrollTop = 0;
-  }, [ordered]);
+  }, [ordered, page, pageSize]);
   useLayoutEffect(() => {
     setQuery("");
     setFinding(false);
@@ -115,10 +143,7 @@ export function DataTable({
     if (!pane || virtual) return;
     const fit = () => {
       const available = pane.clientHeight - rowHeight;
-      pane.toggleAttribute(
-        "data-fit",
-        available >= ordered.length * 24 && available < ordered.length * rowHeight,
-      );
+      pane.toggleAttribute("data-fit", available >= count * 24 && available < count * rowHeight);
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -127,7 +152,7 @@ export function DataTable({
       observer.disconnect();
       pane.removeAttribute("data-fit");
     };
-  }, [ordered.length, virtual, columns.length]);
+  }, [count, virtual, columns.length]);
 
   if (!columns.length)
     return (
@@ -138,7 +163,7 @@ export function DataTable({
     );
   const range = viewport.getVirtualItems();
   const start = virtual ? (range[0]?.index ?? 0) : 0;
-  const end = virtual ? (range.at(-1)?.index ?? -1) + 1 : ordered.length;
+  const end = virtual ? (range.at(-1)?.index ?? -1) + 1 : count;
   const spacer = (count: number) =>
     count > 0 ? (
       <tr aria-hidden="true">
@@ -178,11 +203,7 @@ export function DataTable({
         </div>
       )}
       <div className="data-table-wrap" ref={scroll} tabIndex={0} role="region" aria-label={label}>
-        <table
-          aria-label={label}
-          aria-rowcount={ordered.length + 1}
-          style={{ width: sizes.reduce((a, b) => a + b, 0) }}
-        >
+        <table aria-label={label} aria-rowcount={count + 1} style={{ width: sizes.reduce((a, b) => a + b, 0) }}>
           <colgroup>
             {columns.map(({ key }, i) => (
               <col key={key} style={{ width: sizes[i] }} />
@@ -240,8 +261,8 @@ export function DataTable({
           </thead>
           <tbody>
             {spacer(start)}
-            {ordered.slice(start, end).map((row, index) => (
-              <tr key={start + index} aria-rowindex={start + index + 2}>
+            {ordered.slice(offset + start, offset + end).map((row, index) => (
+              <tr key={offset + start + index} aria-rowindex={start + index + 2}>
                 {columns.map(({ key }) => {
                   const value = row[key];
                   const numeric = typeof value === "number";
@@ -258,11 +279,74 @@ export function DataTable({
                 })}
               </tr>
             ))}
-            {spacer(ordered.length - end)}
+            {spacer(count - end)}
           </tbody>
         </table>
         {!ordered.length && <p className="empty-table">No matching rows</p>}
       </div>
+      <nav className="table-pagination" aria-label={label + " pagination"}>
+        <label>
+          <span>
+            Rows<span className="page-detail"> per page</span>
+          </span>
+          <select
+            aria-label="Rows per page"
+            value={pageSize}
+            onChange={(event) => changeSize(Number(event.target.value))}
+          >
+            {pageSizes.map((size) => (
+              <option key={size} value={size}>
+                {size || "All"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <span className="page-range" role="status" aria-atomic="true">
+          {total
+            ? `${(offset + 1).toLocaleString()}–${(offset + count).toLocaleString()} of ${total.toLocaleString()}`
+            : "0 rows"}
+        </span>
+        <div className="page-navigation">
+          <button
+            type="button"
+            aria-label="Previous page"
+            title="Previous page"
+            disabled={page === 1}
+            onClick={() => setPage(page - 1)}
+          >
+            <Icon name="chevronLeft" />
+          </button>
+          <span className="page-detail">Page</span>
+          <input
+            key={page}
+            type="text"
+            inputMode="numeric"
+            aria-label="Page number"
+            defaultValue={page}
+            disabled={pages === 1}
+            style={{ width: String(pages).length + 3 + "ch" }}
+            onFocus={(event) => event.currentTarget.select()}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" && event.key !== "Escape") return;
+              event.preventDefault();
+              if (event.key === "Enter") jumpToPage(event.currentTarget);
+              else event.currentTarget.value = String(page);
+              scroll.current?.focus();
+            }}
+            onBlur={(event) => jumpToPage(event.currentTarget)}
+          />
+          <span>/ {pages.toLocaleString()}</span>
+          <button
+            type="button"
+            aria-label="Next page"
+            title="Next page"
+            disabled={page === pages}
+            onClick={() => setPage(page + 1)}
+          >
+            <Icon name="chevronRight" />
+          </button>
+        </div>
+      </nav>
     </>
   );
 }

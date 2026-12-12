@@ -18,7 +18,7 @@ export function WorkspaceTitlebar(props: Props) {
       <span title={props.projectName}>{props.projectName}</span>
     </div>
     <div className="toolbar-group" role="group" aria-label="Project actions">
-      <button type="button" title="Choose Project Folder…" aria-label="Choose Project Folder"
+      <button type="button" title="Choose Project Folder…" aria-label="Choose Project Folder…"
         onClick={event => props.onChoose(event.currentTarget)}><Icon name="open" size={18}/></button>
       <button type="button" title="New Analysis" aria-label="New Analysis" disabled={!props.canStart} onClick={props.onNew}>
         <Icon name="newAnalysis" size={17}/><span>New Analysis</span>

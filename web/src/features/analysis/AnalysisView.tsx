@@ -48,14 +48,16 @@ export function AnalysisView({
 }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const { path, expectedInputSha256, inspection, values, withMageck, analysisName } = draft;
-  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<"preview" | "analysis" | null>(null);
+  const busy = activity !== null;
   const [error, setError] = useState("");
 
   const [preview, setPreview] = useState<{ key: string; message: string } | null>(null);
   const previewKey = JSON.stringify([path, expectedInputSha256, values]);
   async function previewRetention() {
-    if (!path || !inspection || validationIssue) return;
-    setBusy(true);
+    if (busy || operationBusy || inspecting || !path || !inspection || validationIssue) return;
+    setActivity("preview");
+    setPreview(null);
     setError("");
     try {
       await runOperation(async request => {
@@ -67,7 +69,7 @@ export function AnalysisView({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      setActivity(null);
     }
   }
 
@@ -96,16 +98,16 @@ export function AnalysisView({
   }
 
   function handleBrowserFile(event: ChangeEvent<HTMLInputElement>) {
-    if (event.target.files?.[0]) setError("Open the matrix in the ATOP-SCREEN desktop app to run an analysis.");
+    if (event.target.files?.[0]) setError("Open the file in ATOP SCREEN.");
   }
 
   async function runAnalysis(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!path) {
-      setError("Select a screen matrix before starting the analysis.");
+      setError("Choose a data file first.");
       return;
     }
-    if (inspecting || !inspection || validationIssue) return;
+    if (busy || operationBusy || inspecting || !inspection || validationIssue) return;
     const parameters = {
       ...values,
       sequence_col: values.sequence_col || null,
@@ -113,9 +115,9 @@ export function AnalysisView({
       diff_score_col2: values.diff_score_col2 || null,
       run_mageck: !values.skip_normalization && withMageck,
     };
-    setBusy(true);
+    setActivity("analysis");
     setError("");
-    onProgress("Running the canonical ATOP analysis pipeline…");
+    onProgress("Running analysis…");
     try {
       await runOperation(async request => {
         const result = await request({
@@ -125,7 +127,7 @@ export function AnalysisView({
           parameters,
           allowMageckFailure: true,
         });
-        onProgress("Analysis completed. Results and downstream modules are ready.");
+        onProgress("Analysis complete.");
         await onAnalysis(result, {
           analysisName: analysisName.trim() || projectName,
           config: parameters,
@@ -135,9 +137,9 @@ export function AnalysisView({
       });
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : String(requestError));
-      onProgress("The analysis stopped with an error");
+      onProgress("Analysis failed.");
     } finally {
-      setBusy(false);
+      setActivity(null);
     }
   }
 
@@ -175,6 +177,7 @@ export function AnalysisView({
       </div>
       <input hidden type="file" accept={screenFileAccept} onChange={handleBrowserFile} ref={fileInput}/>
     </Card>
+    {inspectionError && <ErrorBanner message={inspectionError}/>}
     {inspection && <form className="analysis-form" onSubmit={event => void runAnalysis(event)}>
       <Card size="compact" className="parameter-card"><h2>Column mapping</h2><div className="field-grid id-mapping">
         <SelectField label="sgRNA identifier" value={values.gRNA_col} options={identifierOptions} onChange={v => updateValue("gRNA_col",v)}/>
@@ -199,7 +202,9 @@ export function AnalysisView({
         <div className="field-grid">
           <NumberField label="NCS cutoff" value={values.ncs_threshold} max={1} step="any" onChange={v => updateValue("ncs_threshold",v)}/>
         </div>
-        <Button type="button" variant="secondary" size="sm" disabled={busy || operationBusy || inspecting || Boolean(validationIssue)} onClick={() => void previewRetention()}>Preview NCS retention</Button>
+        <Button type="button" variant="secondary" size="sm" disabled={busy || operationBusy || inspecting || Boolean(validationIssue)} onClick={() => void previewRetention()}>
+          {activity === "preview" ? <ProcessingIndicator label="Preparing preview…"/> : "Preview NCS Retention"}
+        </Button>
         {preview?.key === previewKey && <p role="status">{preview.message}</p>}
         <ParameterDisclosure label="NCS scales"><div className="field-grid">
           <NumberField label="Direction dead zone (δ₀)" value={values.ncs_delta0} step="any" onChange={v => updateValue("ncs_delta0",v)}/>
@@ -216,8 +221,8 @@ export function AnalysisView({
           <NumberField label="Minimum sgRNAs per gene" min={1} max={rIntegerMax} value={values.min_sgrna_threshold} onChange={v => updateValue("min_sgrna_threshold",v)}/>
         </div></ParameterDisclosure>
         {!precomputed && <CheckboxField checked={withMageck} label="Run MAGeCK RRA" onChange={withMageck => onDraftChange(current => ({ ...current, withMageck }))}/>}
-        <div className="actions run-action"><Button type="submit" disabled={operationBusy || busy || inspecting || Boolean(validationIssue)}>{busy ? <ProcessingIndicator label="Running analysis…"/> : "Start analysis"}</Button></div>
+        <div className="actions run-action"><Button type="submit" disabled={operationBusy || busy || inspecting || Boolean(validationIssue)}>{activity === "analysis" ? <ProcessingIndicator label="Running analysis…"/> : "Start Analysis"}</Button></div>
       </Card></form>}
-    {problem && <ErrorBanner message={problem}/>}
+    {!inspectionError && problem && <ErrorBanner message={problem}/>}
   </div>;
 }
