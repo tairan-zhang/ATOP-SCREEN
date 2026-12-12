@@ -46,12 +46,14 @@ function installApplicationMenu(window) {
   function update(event, state) {
     if (event.sender !== contents || event.senderFrame !== contents.mainFrame || !state) return;
     const available = state.enabled === true;
-    for (const id of ["settings", "folder", "library", "sidebar", "home", "analysis"]) {
+    for (const id of ["settings", "folder", "library"]) {
       menu.getMenuItemById(id).enabled = available;
     }
     for (const id of ["results", "gsea", "visualize"]) {
       menu.getMenuItemById(id).enabled = available && state.analysis === true;
     }
+    menu.getMenuItemById("home").enabled = available && !state.welcome;
+    menu.getMenuItemById("analysis").enabled = available && state.sidebarAvailable === true;
     menu.getMenuItemById("home").label = state.sidebarAvailable ? "Home" : "Back to Welcome";
     const find = menu.getMenuItemById("find");
     if (find) find.enabled = available && state.table === true;

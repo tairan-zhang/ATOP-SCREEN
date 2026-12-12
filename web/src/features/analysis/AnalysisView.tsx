@@ -208,8 +208,8 @@ export function AnalysisView({
         {preview?.key === previewKey && <p role="status">{preview.message}</p>}
         <ParameterDisclosure label="NCS scales"><div className="field-grid">
           <NumberField label="Direction dead zone (δ₀)" value={values.ncs_delta0} step="any" onChange={v => updateValue("ncs_delta0",v)}/>
-          <NumberField label="Magnitude scale (δ₁)" value={values.ncs_delta1} step="any" onChange={v => updateValue("ncs_delta1",v)}/>
-          <NumberField label="Stability scale (δ₂)" value={values.ncs_delta2} step="any" onChange={v => updateValue("ncs_delta2",v)}/>
+          <NumberField label="Magnitude scale (δ₁)" exclusiveMin value={values.ncs_delta1} step="any" onChange={v => updateValue("ncs_delta1",v)}/>
+          <NumberField label="Stability scale (δ₂)" exclusiveMin value={values.ncs_delta2} step="any" onChange={v => updateValue("ncs_delta2",v)}/>
         </div></ParameterDisclosure>
       </Card>}
       <Card size="compact" className="parameter-card"><Input label="Analysis name" placeholder={projectName} maxLength={120} value={analysisName} onChange={analysisName => onDraftChange(current => ({ ...current, analysisName }))}/>

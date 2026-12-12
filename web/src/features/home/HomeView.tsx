@@ -32,7 +32,7 @@ export function HomeView({ project, analysisReady, onNavigate, onOpen }: HomePro
           <Icon name={action.icon} size={19}/><span>{action.label}</span><Icon name="chevronRight"/>
         </button>)}
       </div>
-      {!analysisReady && <p className="muted">Analyze counts to unlock pathways and plots.</p>}
+      {!analysisReady && <p className="muted">Pathways and plots are available after analysis.</p>}
     </section>
     <section>
       <h3>Saved Analyses</h3>

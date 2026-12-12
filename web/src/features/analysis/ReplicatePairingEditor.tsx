@@ -1,5 +1,5 @@
 import { Button } from "../../../vendor/beui/components/motion/button/base";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { Icon } from "../../components/Icon";
 import { buildReplicatePairs, reorderReplicates } from "./replicatePairing";
@@ -25,12 +25,25 @@ const pairStatusCopy = {
 export function ReplicatePairingEditor({ control, disabled = false, onControlChange, onTreatmentChange, treatment, warning }: Props) {
   const [dragged, setDragged] = useState<{ group: Group; index: number } | null>(null);
   const [dropTarget, setDropTarget] = useState<{ group: Group; index: number } | null>(null);
+  const editor = useRef<HTMLDivElement>(null);
+  const follow = useRef<{ group: Group; index: number; direction: string } | null>(null);
+  useLayoutEffect(() => {
+    const target = follow.current;
+    if (!target) return;
+    follow.current = null;
+    const row = editor.current?.querySelectorAll<HTMLElement>(`[data-order-group="${target.group}"]`)[target.index];
+    const preferred = row?.querySelector<HTMLButtonElement>(`[data-move="${target.direction}"]:enabled`);
+    (preferred ?? row?.querySelector<HTMLButtonElement>("[data-move]:enabled"))?.focus();
+  }, [control, treatment]);
   const pairs = buildReplicatePairs(treatment, control);
 
   const valuesFor = (group: Group) => group === "treatment" ? treatment : control;
   const updateGroup = (group: Group, values: string[]) => group === "treatment" ? onTreatmentChange(values) : onControlChange(values);
 
   const move = (group: Group, fromIndex: number, toIndex: number) => {
+    if (!dragged && document.activeElement?.closest(".pair-actions")) {
+      follow.current = { group, index: toIndex, direction: toIndex > fromIndex ? "down" : "up" };
+    }
     updateGroup(group, reorderReplicates(valuesFor(group), fromIndex, toIndex));
   };
 
@@ -44,7 +57,7 @@ export function ReplicatePairingEditor({ control, disabled = false, onControlCha
   function renderSample(group: Group, index: number, column: string | null) {
     if (!column) return <span className="pair-missing">Missing</span>;
     const values = valuesFor(group);
-    return <div className="pair-sample" draggable={!disabled}
+    return <div className="pair-sample" data-order-group={group} draggable={!disabled}
       data-drop-target={dropTarget?.group === group && dropTarget.index === index}
       onDragStart={event => {
         event.dataTransfer.effectAllowed = "move";
@@ -58,15 +71,15 @@ export function ReplicatePairingEditor({ control, disabled = false, onControlCha
       onDragEnd={() => { setDragged(null); setDropTarget(null); }}>
       <span className="pair-name" title={column}>{column}</span>
       <div className="pair-actions">
-        <Button variant="ghost" type="button" title="Move Up" aria-label={`Move ${column} up`} disabled={disabled || index === 0} onClick={() => move(group,index,index-1)}><Icon name="arrowUp" size={12}/></Button>
-        <Button variant="ghost" type="button" title="Move Down" aria-label={`Move ${column} down`} disabled={disabled || index === values.length-1} onClick={() => move(group,index,index+1)}><Icon name="arrowDown" size={12}/></Button>
+        <Button variant="ghost" type="button" data-move="up" title="Move Up" aria-label={`Move ${column} up`} disabled={disabled || index === 0} onClick={() => move(group,index,index-1)}><Icon name="arrowUp" size={12}/></Button>
+        <Button variant="ghost" type="button" data-move="down" title="Move Down" aria-label={`Move ${column} down`} disabled={disabled || index === values.length-1} onClick={() => move(group,index,index+1)}><Icon name="arrowDown" size={12}/></Button>
         <Button variant="ghost" type="button" title="Remove" aria-label={`Remove ${column}`} disabled={disabled} onClick={() => updateGroup(group,values.filter(v => v !== column))}><Icon name="close" size={12}/></Button>
       </div>
     </div>;
   }
 
   if (!pairs.length) return null;
-  return <div className="pair-editor">
+  return <div ref={editor} className="pair-editor">
     <div className="pair-grid pair-heading"><span>Endpoint order</span><span>Baseline order</span><span/></div>
     {pairs.map(pair => <div className="pair-grid" key={pair.index}>
       {renderSample("treatment",pair.index,pair.treatment)}

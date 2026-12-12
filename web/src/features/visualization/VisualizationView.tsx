@@ -63,7 +63,7 @@ export function VisualizationView({
 
   function numberFields(group: keyof typeof numericInputs) {
     return numericInputs[group].map(({ field, ...input }) =>
-      <NumberField key={field} {...input} onChange={value => updateField(field, value)} />);
+      <NumberField key={plotType + ":" + field} {...input} onChange={value => updateField(field, value)} />);
   }
 
   function changeDirection(next: string) {
@@ -87,15 +87,15 @@ export function VisualizationView({
   }
 
   const prerequisite = !analysis ? "No analysis results available."
-    : screenCheckpointMissing ? "The saved analysis state is unavailable."
+    : screenCheckpointMissing ? "The original analysis is unavailable. You can still view saved results."
     : isSgrna && precomputed ? "Paired sgRNA plots require normalized counts."
     : isPathway && !gsea ? "Run GSEA to plot pathways."
-    : isPathway && pathwayCheckpointMissing ? "The saved pathway state is unavailable."
+    : isPathway && pathwayCheckpointMissing ? "The original pathway analysis is unavailable. You can still view saved results."
     : "";
   const numberIssue = plotNumericIssue(numericInputs);
   const issue = prerequisite || (isSgrna && (!targetGene || !condition1Column || !condition2Column || condition1Column === condition2Column)
       ? "Select a gene and two different count columns."
-    : plotType === "gsea_running" && pathwayIds.length === 0 ? "Select at least one pathway for the enrichment curve."
+    : plotType === "gsea_running" && pathwayIds.length === 0 ? "Select a pathway to plot its enrichment curve."
     : numberIssue);
   const problem = error || (!prerequisite && numberIssue);
 

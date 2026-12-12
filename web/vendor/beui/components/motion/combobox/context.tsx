@@ -173,7 +173,8 @@ export function Combobox({
         onOpenChange?.(next);
       }
       if (!next) updateQuery("");
-      if (restoreFocus)
+      // Escape in the input already has focus. Do not steal it back after Tab.
+      if (restoreFocus && document.activeElement !== inputRef.current)
         requestAnimationFrame(() =>
           inputRef.current?.focus({ preventScroll: true }),
         );

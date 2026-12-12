@@ -25,6 +25,7 @@ export function ProjectLibrary({ openingId, openError, onChoose, onClose, onRemo
   projects: Project[];
 }) {
   const [removal, setRemoval] = useState<Removal | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   const cancelRemoval = () => {
     setRemoval(null);
@@ -38,7 +39,13 @@ export function ProjectLibrary({ openingId, openError, onChoose, onClose, onRemo
     if (removing || openingId) return;
     setRemoval({ id: project.id, phase: "removing" });
     try {
+      const index = projects.indexOf(project);
       await onRemove(project);
+      requestAnimationFrame(() => {
+        const buttons = list.current?.querySelectorAll<HTMLButtonElement>(".project-library__actions > button:enabled");
+        const next = buttons?.[index] ?? buttons?.[index - 1] ?? list.current?.querySelector<HTMLButtonElement>(".project-library__empty button");
+        next?.focus();
+      });
       setRemoval(null);
     } catch (error) {
       setRemoval({ id: project.id, phase: "failed", message: error instanceof Error ? error.message : String(error) });
@@ -67,7 +74,7 @@ export function ProjectLibrary({ openingId, openError, onChoose, onClose, onRemo
       <section className="project-library">
         {openError && <ErrorBanner message={openError}/>}
         {openingId && <p role="status">Opening project…</p>}
-        <div className="project-library__list">
+        <div ref={list} className="project-library__list">
           {projects.length ? projects.map((project) => {
             const analyses = project.analyses ?? [];
             const expanded = expandedProjectIds.has(project.id);
@@ -83,7 +90,7 @@ export function ProjectLibrary({ openingId, openError, onChoose, onClose, onRemo
                   <small className="project-library__path" title={project.workspacePath}>{project.workspacePath}</small>
                   {analyses.length > 0 && <Button size="sm" icon={<Icon name={expanded ? "chevronDown" : "chevronRight"}/>}
                     aria-controls={expanded ? `project-analyses-${project.id}` : undefined} aria-expanded={expanded}
-                    aria-label={`${expanded ? "Hide" : "Show"} saved analyses for ${project.name}`} className="project-library__disclosure" onClick={() => toggleProject(project.id)}>
+                    disabled={cannotOpen} aria-label={`${expanded ? "Hide" : "Show"} saved analyses for ${project.name}`} className="project-library__disclosure" onClick={() => toggleProject(project.id)}>
                     {analyses.length} saved {analyses.length === 1 ? "analysis" : "analyses"}
                   </Button>}
                 </div>
@@ -117,12 +124,12 @@ export function ProjectLibrary({ openingId, openError, onChoose, onClose, onRemo
               {removingProject?.phase === "failed" && <ErrorBanner message={removingProject.message}/>}
               {expanded ? <div className="project-library__analyses" id={`project-analyses-${project.id}`}>
                 {analyses.length ? analyses.map((analysis) => <article className="project-library__analysis" key={analysis.id}>
-                  <div className="project-library__analysis-main"><span className="project-library__branch-icon"><Icon name="flask" size={15} /></span><div><strong>{analysis.name}</strong><small>{analysis.geneRows.toLocaleString()} gene rows · {formatDate(analysis.completedAt ?? project.updatedAt)}</small></div></div>
+                  <div className="project-library__analysis-main"><span className="project-library__branch-icon"><Icon name="flask" size={15} /></span><div><strong>{analysis.name}</strong><small>{analysis.geneRows.toLocaleString()} {analysis.geneRows === 1 ? "gene row" : "gene rows"} · {formatDate(analysis.completedAt ?? project.updatedAt)}</small></div></div>
                   <div className="project-library__analysis-actions"><Button size="sm" aria-label={`Open results for ${analysis.name}`} disabled={cannotOpen} onClick={() => onOpenAnalysis(project, analysis.id)}>Open Results</Button></div>
                   {analysis.gseaRuns.length > 0 && <div className="project-library__gsea-runs">
                     <div className="project-library__gsea-label">GSEA runs</div>
                     {analysis.gseaRuns.map((run) => <Button size="sm" icon={<Icon name="bar"/>}
-                      disabled={cannotOpen} key={run.id} onClick={() => onOpenGsea(project, analysis.id, run.id)}>
+                      aria-label={`Open ${run.name} for ${analysis.name}`} disabled={cannotOpen} key={run.id} onClick={() => onOpenGsea(project, analysis.id, run.id)}>
                       {run.name}
                     </Button>)}
                   </div>}

@@ -16,7 +16,7 @@ export function SearchableMultiSelectField({label, options, values, onChange, pl
   const matches = useMemo(() => options.filter(item => item.toLowerCase().includes(query.trim().toLowerCase())).slice(0,100), [query, options]);
   return <div className="field"><span>{label}</span>
     <MultiSelect value={values} onValueChange={onChange} disabled={disabled || !options.length} query={query} onQueryChange={setQuery}>
-      <MultiSelectTrigger><MultiSelectValue placeholder=""/><MultiSelectInput aria-label={label} placeholder={values.length ? searchPlaceholder : placeholder}/></MultiSelectTrigger>
+      <MultiSelectTrigger className="token-field"><MultiSelectValue placeholder="" chipClassName="field-token"/><MultiSelectInput aria-label={label} placeholder={values.length ? searchPlaceholder : placeholder}/></MultiSelectTrigger>
       <MultiSelectContent><MultiSelectList ariaLabel={label}>{matches.map(item => <MultiSelectItem key={item} value={item}>{item}</MultiSelectItem>)}</MultiSelectList>
         <MultiSelectEmpty>{emptyMessage ?? "No matches"}</MultiSelectEmpty>
       </MultiSelectContent>

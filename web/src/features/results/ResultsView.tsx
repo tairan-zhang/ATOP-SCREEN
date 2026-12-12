@@ -53,6 +53,6 @@ export function ResultsView({ analysis, tab, chart, onTab, onChart }: ResultProp
     </header>
     {mageckError && <ErrorBanner message={`MAGeCK RRA failed. ${mageckError}`}/>}
     {active.id === "ncsCharts" ? <div className="ncs-sheet"><NcsCharts analysis={analysis} view={chart}/></div> :
-      <DataTable label={active.label} key={active.id} rows={active.rows} empty={active.id === "filtered" ? "All genes met the minimum guide count." : "No rows."}/>}
+      <DataTable label={active.label} key={active.id} rows={active.rows} empty={active.id === "filtered" ? "All genes met the minimum guide count." : `No rows in ${active.label}.`}/>}
   </section>;
 }

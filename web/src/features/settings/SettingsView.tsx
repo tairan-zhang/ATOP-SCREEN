@@ -50,14 +50,14 @@ export function SettingsView({ health, onRefresh, setTheme, theme }: Props) {
       </section>
       <section className="settings-card" aria-busy={checking}>
         <header className="result-summary-top">
-          <h2>{runtimeTitle}</h2>
+          <h2 role="status">{runtimeTitle}</h2>
           <Button variant="secondary" disabled={checking} onClick={onRefresh} type="button">
             {checking ? (
               <ProcessingIndicator label="Checking R…" />
             ) : (
               <>
                 <Icon name="refresh" />
-                Check R
+                Check Connection
               </>
             )}
           </Button>

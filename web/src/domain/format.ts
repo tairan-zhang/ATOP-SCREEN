@@ -7,12 +7,14 @@ export function fileExtension(filePath: string) {
   return dot >= 0 ? filePath.slice(dot).toLowerCase() : "";
 }
 
+const displayNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 5 });
+
 export function formatValue(value: unknown) {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return "—";
     if (value !== 0 && Math.abs(value) < 0.00001) return value.toExponential(2);
-    return value.toLocaleString(undefined, { maximumFractionDigits: 5 });
+    return displayNumber.format(value);
   }
   if (typeof value === "object") {
     try {

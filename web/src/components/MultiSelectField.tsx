@@ -1,4 +1,4 @@
-import {MultiSelect, MultiSelectContent, MultiSelectInput, MultiSelectTrigger, MultiSelectValue, MultiSelectItem, MultiSelectList} from "../../vendor/beui/components/motion/multi-select/index";
+import {MultiSelect, MultiSelectContent, MultiSelectInput, MultiSelectTrigger, MultiSelectValue, MultiSelectItem, MultiSelectList, MultiSelectEmpty} from "../../vendor/beui/components/motion/multi-select/index";
 
 type MultiSelectFieldProps = {
   label: string;
@@ -14,8 +14,8 @@ type MultiSelectFieldProps = {
 export function MultiSelectField({label, values, options, placeholder, hint, disabled, onChange}: MultiSelectFieldProps) {
   return <div className="field" role="group" aria-label={label}><span>{label}</span>
     <MultiSelect value={values} onValueChange={onChange} disabled={disabled || !options.length}>
-      <MultiSelectTrigger><MultiSelectValue placeholder=""/><MultiSelectInput aria-label={label} placeholder={values.length ? undefined : placeholder ?? "Choose columns…"}/></MultiSelectTrigger>
-      <MultiSelectContent><MultiSelectList ariaLabel={label}>{options.map(value => <MultiSelectItem key={value} value={value}>{value}</MultiSelectItem>)}</MultiSelectList></MultiSelectContent>
+      <MultiSelectTrigger className="token-field"><MultiSelectValue placeholder="" chipClassName="field-token"/><MultiSelectInput aria-label={label} placeholder={values.length ? undefined : placeholder ?? "Choose columns…"}/></MultiSelectTrigger>
+      <MultiSelectContent><MultiSelectList ariaLabel={label}>{options.map(value => <MultiSelectItem key={value} value={value}>{value}</MultiSelectItem>)}</MultiSelectList><MultiSelectEmpty>No matches</MultiSelectEmpty></MultiSelectContent>
     </MultiSelect>{hint && <small>{hint}</small>}
   </div>;
 }

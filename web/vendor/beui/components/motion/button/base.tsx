@@ -75,7 +75,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     {
       variant = "primary",
       size = "md",
-      pressScale = 0.97,
+      pressScale = 1,
       ripple = false,
       sound = false,
       className,

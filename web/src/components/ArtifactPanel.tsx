@@ -98,7 +98,7 @@ function FigurePanel({ artifact, projectName, projectPath }: ArtifactPanelProps)
   return <section className="figure-output" aria-label="Figure preview">
     <header className="canvas-heading artifact-action-bar">
       <Icon name="image"/><h2 title={artifact?.title}>{artifact?.title || "Figure Preview"}</h2>
-      {exportFormats.some(format => artifact?.paths[format]) && <Button variant="secondary" aria-label="Export Figure…"
+      {exportFormats.some(format => artifact?.paths[format]) && <Button variant="secondary" aria-label={downloading ? "Exporting figure" : "Export Figure…"}
         title="Export Figure…" disabled={downloading} onClick={() => void downloadArtifactSet()} type="button">
         <Icon name="download" size={14}/>{downloading ? "Exporting…" : "Export Figure…"}
       </Button>}
@@ -110,7 +110,7 @@ function FigurePanel({ artifact, projectName, projectPath }: ArtifactPanelProps)
       <span title={exported.join("\n")}>{exported[0].replace(/[^/\\]+$/, "")}</span>
     </div>}
     <div className="artifact-body">
-      {!artifact ? <div className="artifact-empty"><Icon name="image" size={28}/><span>No figure to preview.</span></div> :
+      {!artifact ? <div className="artifact-empty"><Icon name="image" size={28}/><span>Create a figure to see its preview.</span></div> :
         preview.kind === "loading" ? <ProcessingIndicator label="Loading preview…"/> :
         preview.kind === "failed" ? <div className="preview-failure">
           <ErrorBanner message={preview.message}/>

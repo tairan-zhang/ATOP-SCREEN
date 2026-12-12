@@ -34,7 +34,7 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const screenIssue = !analysis ? "Complete a screen analysis first."
-    : screenCheckpointMissing ? "The saved analysis state is unavailable." : "";
+    : screenCheckpointMissing ? "The original analysis is unavailable. You can still view saved results." : "";
   const settingsIssue = gseaSettingsIssue(config);
 
   function updateConfig<K extends keyof GseaDraft["config"]>(field: K, value: GseaDraft["config"][K]) {
@@ -107,7 +107,7 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
           </Button>
           <input accept=".gmt" hidden onChange={browserGmt} ref={fileInput} type="file" />
         </div>
-        {!gmtPath && allowDrop && <small>Drop a GMT file on the file chooser.</small>}
+        {!gmtPath && allowDrop && <small>Or drop a GMT file on the button.</small>}
         <ParameterDisclosure label="GSEA parameters"><div className="field-grid">
           <SelectField label="Algorithm" value={algorithm} options={["multilevel", "permute"]} optionLabels={{multilevel:"Multilevel",permute:"Permutation"}} onChange={value => updateConfig("clp_by", value)} />
           <NumberField label="Permutation seed" max={rIntegerMax} value={seed} onChange={value => updateConfig("permutation_seed", value)}/>
@@ -141,6 +141,6 @@ export function GseaResultsView({ gsea }: { gsea: GseaResult | null }) {
       {gsea[direction].length > 0 && <FindRowsButton/>}
     </header>
     <DataTable key={direction} label={direction === "positive" ? "Positive pathways" : "Negative pathways"}
-      rows={gsea[direction]} empty={`No ${direction} pathways were returned.`}/>
+      rows={gsea[direction]} empty="No pathways in these results."/>
   </section>;
 }

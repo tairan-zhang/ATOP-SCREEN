@@ -18,9 +18,9 @@ export function ColorField({ hint, label, onChange, value }: ColorFieldProps) {
         <ColorPickerTrigger aria-label={`${label} ${value.toUpperCase()}`}>
           {value.toUpperCase()}
         </ColorPickerTrigger>
-        <ColorPickerContent align="end">
-          <ColorPickerArea/>
-          <ColorPickerHue/>
+        <ColorPickerContent className="color-popover" align="end" aria-label={`${label} color`}>
+          <ColorPickerArea label={`${label} saturation and brightness`}/>
+          <ColorPickerHue label={`${label} hue`}/>
           <ColorPickerHexInput aria-label={`${label} hexadecimal value`}/>
         </ColorPickerContent>
       </ColorPicker>

@@ -18,7 +18,7 @@ export function SearchableSelectField({label, options, value, onChange, placehol
   return <div className="field"><span>{label}</span>
     <Combobox value={value} onValueChange={onChange} disabled={disabled || !options.length}
       query={query} onQueryChange={setQuery}>
-      <ComboboxTrigger><ComboboxInput aria-label={label} placeholder={searchPlaceholder ?? (value || placeholder)}/></ComboboxTrigger>
+      <ComboboxTrigger className="search-field"><ComboboxInput aria-label={label} placeholder={searchPlaceholder ?? (value || placeholder)}/></ComboboxTrigger>
       <ComboboxContent><ComboboxList ariaLabel={label}>{matches.map(item => <ComboboxItem key={item} value={item}>{item}</ComboboxItem>)}</ComboboxList>
         <ComboboxEmpty>{emptyMessage ?? "No matches"}</ComboboxEmpty>
       </ComboboxContent>

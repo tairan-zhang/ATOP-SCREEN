@@ -43,13 +43,13 @@ export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
   }, []);
 
   useEffect(() => {
-    if (!inspection) return;
+    if (phase !== "idle" || !inspection) return;
     if (inspection.existing) submitButton.current?.focus();
     else {
       nameInput.current?.focus();
       nameInput.current?.select();
     }
-  }, [inspection]);
+  }, [inspection, phase]);
 
   async function chooseFolder() {
     if (phase !== "idle") return;
@@ -67,6 +67,9 @@ export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
         setName(folder.name);
       }
     } catch (reason) {
+      // A failed replacement must never leave the previous folder actionable.
+      setInspection(null);
+      setName("");
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setPhase("idle");

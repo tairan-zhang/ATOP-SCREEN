@@ -1,4 +1,4 @@
-import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { clamp, formatValue } from "../domain/format";
 import { readStorage, storageKeys, writeStorage } from "../domain/storage";
@@ -11,6 +11,87 @@ const rowHeight = 30;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 const pageSizes = [10, 25, 50, 100, 0];
+
+function matchesCell(value: unknown, term: string) {
+  if (value == null) return false;
+  if (String(value).toLocaleLowerCase().includes(term)) return true;
+  // Also accept what people see and copy, including grouping and rounding.
+  return (
+    (typeof value === "object" ||
+      (typeof value === "number" && !Number.isInteger(value)) ||
+      (typeof value === "number" && Math.abs(value) >= 1000 && /[^0-9]/.test(term))) &&
+    formatValue(value).toLocaleLowerCase().includes(term)
+  );
+}
+
+function selectCell(cell: HTMLTableCellElement) {
+  cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+  window.getSelection()?.selectAllChildren(cell);
+}
+
+// One table tab stop, even for virtualized tables. Enter starts cell navigation.
+// Leaving selection as native text keeps Edit > Copy and drag selection working.
+function navigateCells(event: KeyboardEvent<HTMLDivElement>) {
+  if (
+    event.target !== event.currentTarget ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  )
+    return;
+  const pane = event.currentTarget;
+  const selection = window.getSelection();
+  const anchor = selection?.anchorNode;
+  const cell = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest("td");
+  if (event.key === "Enter") {
+    const top = pane.getBoundingClientRect().top + rowHeight;
+    const rows = pane.querySelectorAll<HTMLTableRowElement>("tbody tr[aria-rowindex]");
+    const first = Array.from(rows).find((row) => row.getBoundingClientRect().top >= top - 1);
+    if (first) {
+      event.preventDefault();
+      selectCell(first.cells[0]);
+    }
+    return;
+  }
+  if (
+    !cell ||
+    !pane.contains(cell) ||
+    !selection ||
+    selection.isCollapsed ||
+    selection.toString() !== cell.textContent
+  )
+    return;
+  const row = cell.closest("tr")!;
+  let next: Element | null = null;
+  switch (event.key) {
+    case "ArrowDown":
+      next = row.nextElementSibling?.children[cell.cellIndex] ?? null;
+      break;
+    case "ArrowUp":
+      next = row.previousElementSibling?.children[cell.cellIndex] ?? null;
+      break;
+    case "ArrowRight":
+      next = cell.nextElementSibling;
+      break;
+    case "ArrowLeft":
+      next = cell.previousElementSibling;
+      break;
+    case "Home":
+      next = row.firstElementChild;
+      break;
+    case "End":
+      next = row.lastElementChild;
+      break;
+    case "Escape":
+      selection.removeAllRanges();
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  if (next instanceof HTMLTableCellElement && !next.closest("[aria-hidden=true]")) selectCell(next);
+}
 
 function savedPageSize() {
   const size = readStorage(storageKeys.rowsPerPage, 50);
@@ -59,13 +140,7 @@ export function DataTable({
   const term = useDeferredValue(query.trim().toLocaleLowerCase());
   const filtered = useMemo(
     () =>
-      !term
-        ? source
-        : source.filter((row) =>
-            Object.values(row).some(
-              (value) => value != null && String(value).toLocaleLowerCase().includes(term),
-            ),
-          ),
+      !term ? source : source.filter((row) => Object.values(row).some((value) => matchesCell(value, term))),
     [source, term],
   );
   useLayoutEffect(() => {
@@ -202,8 +277,32 @@ export function DataTable({
           </button>
         </div>
       )}
-      <div className="data-table-wrap" ref={scroll} tabIndex={0} role="region" aria-label={label}>
-        <table aria-label={label} aria-rowcount={count + 1} style={{ width: sizes.reduce((a, b) => a + b, 0) }}>
+      <div
+        className="data-table-wrap"
+        ref={scroll}
+        tabIndex={0}
+        role="region"
+        aria-label={label}
+        aria-description="Press Return to select a cell. Use the arrow keys to move and Escape to clear."
+        onKeyDown={navigateCells}
+        onContextMenu={(event) => {
+          const cell = (event.target as Element).closest<HTMLTableCellElement>("tr[aria-rowindex] td");
+          if (!cell) return;
+          const selection = window.getSelection();
+          if (selection && !selection.isCollapsed && selection.containsNode(cell, true)) return;
+          event.currentTarget.focus({ preventScroll: true });
+          selectCell(cell);
+        }}
+        onDoubleClick={(event) => {
+          const cell = (event.target as Element).closest<HTMLTableCellElement>("tr[aria-rowindex] td");
+          if (cell) selectCell(cell);
+        }}
+      >
+        <table
+          aria-label={label}
+          aria-rowcount={count + 1}
+          style={{ width: sizes.reduce((a, b) => a + b, 0) }}
+        >
           <colgroup>
             {columns.map(({ key }, i) => (
               <col key={key} style={{ width: sizes[i] }} />
@@ -237,8 +336,14 @@ export function DataTable({
                       aria-valuenow={sizes[i]}
                       aria-valuemin={64}
                       aria-valuemax={1600}
+                      title="Drag to resize. Double-click or press Return to reset."
                       onDoubleClick={() => resize(key, width)}
                       onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          resize(key, width);
+                          return;
+                        }
                         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
                         event.preventDefault();
                         resize(key, sizes[i] + (event.key === "ArrowRight" ? 8 : -8));

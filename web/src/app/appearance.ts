@@ -29,11 +29,15 @@ export function applyMacAppearance(appearance: import("@atop-screen/ipc-contract
   root.classList.toggle("appkit-toolbar", appearance.native);
   root.classList.toggle("mac-vibrancy", appearance.transparent);
   if (!/^[a-f0-9]{6}$/i.test(appearance.accent)) return;
-  const [r, g, b] = appearance.accent.match(/../g)!.map(hex => {
+  // Keep the system tint for glyphs. Use a deeper blue behind small white labels.
+  const fill = /^(007aff|0a84ff|0088ff)$/i.test(appearance.accent) ? "0071e3" : appearance.accent;
+  const [r, g, b] = fill.match(/../g)!.map(hex => {
     const channel = parseInt(hex, 16) / 255;
     return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
   });
   const luminance = .2126 * r + .7152 * g + .0722 * b;
   root.style.setProperty("--mac-accent", "#" + appearance.accent);
-  root.style.setProperty("--mac-on-accent", luminance > .179 ? "#000" : "#fff");
+  root.style.setProperty("--button-accent", "#" + fill);
+  root.style.setProperty("--button-label", luminance > .179 ? "#000" : "#fff");
+  root.style.setProperty("--button-shade", luminance > .179 ? "#fff" : "#000");
 }

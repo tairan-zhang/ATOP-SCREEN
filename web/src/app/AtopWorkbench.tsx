@@ -31,7 +31,7 @@ import { createProjectCatalog, createProjectModalActions, createProjectResultSav
 import { completeAnalysisPage, navigatePage, type WorkbenchPage } from "./workbench-page";
 
 const pageTitles: Record<View, string> = {
-  home: "Project Overview", analysis: "Analyze Counts", gsea: "Enrich Pathways", gseaResults: "Pathway Results",
+  home: "Home", analysis: "Analyze Counts", gsea: "Enrich Pathways", gseaResults: "Pathway Results",
   visualize: "Visualization", results: "Screen Results", settings: "Settings",
 };
 const plotTitles: Record<PlotSection, string> = {gene: "Gene plots", sgrna: "sgRNA plots", pathway: "Pathway plots"};
@@ -89,6 +89,7 @@ export function AtopWorkbench() {
     setHealth,
   ));
   const [progress, setProgress] = useState("");
+  const lastOperationMessage = useRef("");
   const [catalog] = useState(() => createProjectCatalog(
     () => desktopApi.isDesktop() ? desktopApi.projects.list() : Promise.resolve([]),
     setProjects,
@@ -225,8 +226,13 @@ export function AtopWorkbench() {
       return;
     }
     if (analysisRequiredViews.has(nextView) && !analysis) { setProgress("Complete a screen analysis first."); return; }
+    // Clear a finished page action, never a running job or a project/save warning.
+    if (!analysisOperationBusy && lastOperationMessage.current) {
+      const previous = lastOperationMessage.current;
+      setProgress(current => current === previous ? "" : current);
+    }
     setPage(current => navigatePage(current, nextView, section));
-  }, [analysis, project.workspacePath, showChooser]);
+  }, [analysis, analysisOperationBusy, project.workspacePath, showChooser]);
 
   const resetWorkspace = useCallback((nextProject: Project, retainedHistory?: SavedHistoryEntry[]) => {
     const scope = selection.reset();
@@ -292,7 +298,7 @@ export function AtopWorkbench() {
       if (!canPublish()) return;
       apply(inspected);
       setScreenFileState({ reading: false, error: "" });
-      if (scope.canInteract()) setProgress(`Loaded ${inspected.fileName} · ${inspected.columns.length} columns`);
+      if (scope.canInteract()) setProgress(`Loaded ${inspected.fileName} · ${inspected.columns.length} ${inspected.columns.length === 1 ? "column" : "columns"}`);
     } catch (error) {
       if (!canPublish()) return;
       setScreenFileState({ reading: false, error: error instanceof Error ? error.message : String(error) });
@@ -436,12 +442,12 @@ export function AtopWorkbench() {
   }
 
   async function removeSavedProject(target: Project) {
-    if (!await desktopApi.projects.delete(target.id)) throw new Error("The project could not be removed from the list.");
+    if (!await desktopApi.projects.delete(target.id)) throw new Error("Couldn’t remove the project from the list. Try again.");
     const remaining = catalog.removeCommitted(target.id);
     catalog.refreshAfterChange();
     if (!isCurrentWorkspace()) return;
     if (target.id !== project.id) {
-      if (canInteract()) setProgress("Project removed from the list. Files are unchanged.");
+      if (canInteract()) setProgress("Removed from the list. Files are unchanged.");
       return;
     }
     resetWorkspace(defaultProject);
@@ -468,7 +474,11 @@ export function AtopWorkbench() {
     };
     await runOperation(() => operation(request));
   };
-  const onWorkspaceProgress = (message: string) => { if (canInteract()) setProgress(message); };
+  const onWorkspaceProgress = (message: string) => {
+    if (!canInteract()) return;
+    lastOperationMessage.current = message;
+    setProgress(message);
+  };
   const [inspectorHidden, setInspectorHidden] = useState(false);
   const importing = view === "analysis" && !draft.inspection;
   const inspectorScrollPending = useRef(false);

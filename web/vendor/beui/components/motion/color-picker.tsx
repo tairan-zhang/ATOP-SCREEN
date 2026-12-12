@@ -1,5 +1,7 @@
 "use client";
 
+import { createPortal } from "react-dom";
+import { autoUpdate, computePosition, flip, hide, offset, shift } from "@floating-ui/dom";
 import { Pipette } from "lucide-react";
 import {
   AnimatePresence,
@@ -1116,7 +1118,7 @@ const PANEL_ITEM_REDUCED = {
 const PANEL_ITEM_EXIT = { opacity: 0, transition: { duration: 0.1 } };
 
 /**
- * Panel opened by ColorPickerTrigger, laid out under it. A ColorPickerArea
+ * Panel anchored to ColorPickerTrigger, outside scrolling inspector bounds. A ColorPickerArea
  * placed directly inside grows out of the trigger chip; the other children
  * stagger in behind it. Closes on outside press and Escape.
  */
@@ -1125,19 +1127,31 @@ export function ColorPickerContent({ align = "start", className, children, ...pr
   const reduce = useReducedMotion() ?? false;
   const panelRef = useRef<HTMLDivElement>(null);
 
-  // Keep the panel on screen horizontally. Written before paint, and before
-  // motion measures the area, so the chip morphs to where the panel really is.
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!open || !panel) return;
-    panel.style.marginLeft = "0px";
-    const rect = panel.getBoundingClientRect();
-    const max = document.documentElement.clientWidth - VIEWPORT_GUTTER;
-    let shift = 0;
-    if (rect.right > max) shift = max - rect.right;
-    if (rect.left + shift < VIEWPORT_GUTTER) shift = VIEWPORT_GUTTER - rect.left;
-    panel.style.marginLeft = `${shift}px`;
-  }, [open]);
+    const trigger = triggerRef.current;
+    if (!open || !panel || !trigger) return;
+    const padding = VIEWPORT_GUTTER;
+    let revision = 0;
+    const stop = autoUpdate(trigger, panel, async () => {
+      const current = ++revision;
+      const { x, y, middlewareData } = await computePosition(trigger, panel, {
+        strategy: "fixed",
+        placement: align === "end" ? "bottom-end" : "bottom-start",
+        middleware: [offset(padding), flip({ padding }), shift({ padding, crossAxis: true }), hide()],
+      });
+      if (current !== revision) return;
+      if (middlewareData.hide?.referenceHidden) {
+        setOpenRef.current(false);
+        return;
+      }
+      Object.assign(panel.style, { left: x + "px", top: y + "px" });
+    });
+    return () => {
+      ++revision;
+      stop();
+    };
+  }, [open, align, triggerRef]);
   // Stable callbacks: the panel re-renders on every drag frame, and useDismiss
   // re-binds its listeners whenever either identity changes.
   const setOpenRef = useRef(setOpen);
@@ -1149,7 +1163,7 @@ export function ColorPickerContent({ align = "start", className, children, ...pr
     (target: Element) => Boolean(triggerRef.current?.contains(target)),
     [triggerRef],
   );
-  useDismiss(open, dismiss, panelRef, { ignore: ignoreTrigger });
+  useDismiss(open, dismiss, panelRef, { ignore: ignoreTrigger, focusOutside: true });
 
   // Hand focus in on open, and back to the trigger when it closes from inside.
   // Skipped on mount, so a picker that starts open does not steal page focus.
@@ -1171,7 +1185,7 @@ export function ColorPickerContent({ align = "start", className, children, ...pr
     }
   }, [open, triggerRef]);
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <PresenceGate>
@@ -1188,8 +1202,7 @@ export function ColorPickerContent({ align = "start", className, children, ...pr
               role="dialog"
               aria-label={props["aria-label"] ?? t("dialog")}
               className={cn(
-                "absolute top-full z-50 mt-2 flex w-72 flex-col gap-3 p-3",
-                align === "end" ? "right-0" : "left-0",
+                "fixed z-[9999] flex w-72 max-w-[calc(100vw-16px)] max-h-[calc(100vh-16px)] flex-col gap-3 rounded-2xl p-3 shadow-lg",
                 className,
               )}
             >
@@ -1225,6 +1238,7 @@ export function ColorPickerContent({ align = "start", className, children, ...pr
           }}
         </PresenceGate>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

@@ -60,7 +60,7 @@ function registerFileHandlers({ ipcMain, dialog, getWindow, fileAccess, figureFi
   handleAsset(files.downloadAsset, async (assetPath) => {
     const download = figureFiles.prepareDownload(assetPath);
     const result = await dialog.showSaveDialog(getWindow(), {
-      title: "Download figure",
+      title: "Export Figure",
       defaultPath: download.name,
       filters: [{ name: download.extension.toUpperCase(), extensions: [download.extension] }],
     });
