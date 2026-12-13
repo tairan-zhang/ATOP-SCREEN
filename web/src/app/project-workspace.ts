@@ -110,7 +110,6 @@ export function withComputedScreen(
 ): ActiveProjectWorkspace {
   return {
     ...emptyProjectWorkspace(workspace.project, workspace.history),
-    activeAnalysisId: workspace.activeAnalysisId,
     analysis,
     screenPath: sourcePath,
     inspection,

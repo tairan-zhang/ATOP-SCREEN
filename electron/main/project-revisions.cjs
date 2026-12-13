@@ -30,7 +30,28 @@ function followsScreen(result, analysis, revision) {
     : revision === analysis && !analysis.screenRevisions?.length;
 }
 
-function selectAnalysisOutputs(manifest, analysis, gseaId) {
+// Older clients reused run IDs. Project their immutable snapshots as selectable
+// branches without relocating files or rewriting the on-disk manifest.
+function archiveBranches(manifest) {
+  return manifest.analyses.flatMap(owner => {
+    const older = (owner.screenRevisions || []).filter(item => item.screen?.resultFile);
+    const branches = older.map(item => ({
+      ...item, id: "screen:" + item.screen.resultFile, name: item.input?.fileName || owner.name,
+      completedAt: item.screen.completedAt, gseaRuns: [],
+    }));
+    const current = { ...owner, gseaRuns: [] };
+    const bySource = new Map(branches.map(branch => [branch.screen.resultFile, branch]));
+    const previous = (owner.gseaRevisions || []).filter(run => run.resultFile)
+      .map(run => ({ ...run, id: "pathway:" + run.resultFile }));
+    for (const run of [...previous, ...(owner.gseaRuns || [])]) {
+      const branch = bySource.get(run.screenResultFile) || current;
+      branch.gseaRuns.push(run);
+    }
+    return [...branches, current].map(view => ({ owner, view }));
+  });
+}
+
+function selectAnalysisOutputs(manifest, analysis, gseaId, ownerId = analysis?.id) {
   const runs = analysis?.gseaRuns || [];
   const explicitGsea = runs.find((run) => run.id === gseaId);
   let revision = analysis;
@@ -47,7 +68,7 @@ function selectAnalysisOutputs(manifest, analysis, gseaId) {
   const plotMatches = (plot) => {
     if (!plot) return false;
     if (!analysis) return !plot.analysisId;
-    if (plot.analysisId && plot.analysisId !== analysis.id) return false;
+    if (plot.analysisId && plot.analysisId !== ownerId) return false;
     if (!followsScreen(plot, analysis, revision)) return false;
     return !plot.gseaResultFile || plot.gseaResultFile === gsea?.resultFile;
   };
@@ -67,5 +88,6 @@ function selectAnalysisOutputs(manifest, analysis, gseaId) {
 }
 
 module.exports = {
+  archiveBranches,
   revisionReference, matchesSourceCheckpoint, findScreenRevision, findGseaRevision, followsScreen, selectAnalysisOutputs,
 };

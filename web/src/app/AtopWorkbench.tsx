@@ -352,7 +352,7 @@ export function AtopWorkbench() {
     await saveProjectResult(workspaceScope, {
       pending: "Saving analysis…",
       persist: () => desktopApi.projects.saveAnalysis({
-        projectId: project.id, analysisId: activeAnalysisId || undefined, sourcePath: metadata.sourcePath,
+        projectId: project.id, sourcePath: metadata.sourcePath,
         inspection: inputPreview ? undefined : computedInspection, analysis: result, analysisName: metadata.analysisName,
         config: metadata.config, historyEntry,
       }),
@@ -384,7 +384,7 @@ export function AtopWorkbench() {
     const historyEntry = newHistoryEntry("GSEA enrichment", `${result.positive.length + result.negative.length} pathway rows`, "gsea");
     if (isCurrentWorkspace()) {
       setWorkspace(current => ({
-        ...current, gsea: result, gseaResultFile: null,
+        ...current, gsea: result, activeGseaId: null, gseaResultFile: null,
         gseaRun: { ...metadata, config: result.parameters ?? metadata.config }, checkpoints: { screen: true, pathway: true },
         figures: current.figures.filter(figure => figureSection(figure) !== "pathway"),
       }));
@@ -397,7 +397,7 @@ export function AtopWorkbench() {
     await saveProjectResult(workspaceScope, {
       pending: "Saving pathway results…",
       persist: () => desktopApi.projects.saveGsea({
-        ...requireSavedResultSource(workspace, "screen"), gseaId: activeGseaId || undefined,
+        ...requireSavedResultSource(workspace, "screen"), gseaName: metadata.runName,
         gsea: result, gmtPath: metadata.gmtPath, config: metadata.config, historyEntry,
       }),
       apply: saved => {
@@ -580,7 +580,7 @@ export function AtopWorkbench() {
   } else if (artifactOpen && previewAvailable) {
     content = <ArtifactPanel artifact={previewFigure?.artifact ?? null} projectName={project.name} projectPath={project.workspacePath}/>;
   } else if (view === "home") {
-    content = <HomeView project={project} onOpen={analysisId => void openSavedProject(project.id, false, {analysisId}, "results")} analysisReady={Boolean(analysis)} onNavigate={navigate}/>;
+    content = <HomeView project={project} onOpen={(analysisId, gseaId) => void openSavedProject(project.id, false, {analysisId, gseaId}, gseaId ? "gseaResults" : "results")} analysisReady={Boolean(analysis)} onNavigate={navigate}/>;
   } else if (view === "settings") {
     content = <SettingsView health={health} onRefresh={() => void refreshHealth()} setTheme={setTheme} theme={theme}/>;
   } else if (view === "results") {
@@ -600,9 +600,9 @@ export function AtopWorkbench() {
   return <SidebarProvider className="product-shell" breakpoint={0} shortcut={desktopApi.platform() === "darwin" ? false : "b"}
     open={!sidebarCollapsed} onOpenChange={open => setSidebarCollapsed(!open)}>
       <div className="workspace-backdrop" data-glisse-backdrop="" aria-hidden="true"/>
-      {!noProject && <Sidebar open={!sidebarCollapsed} project={project} analysis={analysis} gsea={gsea} view={view} plotSection={plotSection}
+      {!noProject && <Sidebar open={!sidebarCollapsed} project={project} activeAnalysisId={activeAnalysisId} activeGseaId={activeGseaId} analysis={analysis} gsea={gsea} view={view} plotSection={plotSection}
         onNavigate={navigate} onOpenLibrary={trigger => void showLibrary(trigger)}
-        onOpenAnalysis={analysisId => void openSavedProject(project.id, false, {analysisId})}
+        onOpenAnalysis={analysisId => void openSavedProject(project.id, false, {analysisId}, "results")}
         onOpenGsea={(analysisId,gseaId) => void openSavedProject(project.id, false, {analysisId,gseaId}, "gseaResults")}/>}
       <SidebarInset className="workspace-frame">
         {nativeToolbar ? <h1 className="sr-only">{pageTitle}</h1> : noProject ? <header className="welcome-toolbar">

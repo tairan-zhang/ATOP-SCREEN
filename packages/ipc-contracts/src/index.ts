@@ -180,6 +180,7 @@ export type AnalysisResponses = {
 export type View = "home" | "analysis" | "gsea" | "gseaResults" | "visualize" | "results" | "settings";
 
 export type ProjectGseaRun = {
+  runNumber: number;
   id: string;
   name: string;
   completedAt: string | null;
@@ -187,10 +188,11 @@ export type ProjectGseaRun = {
 };
 
 export type ProjectAnalysis = {
+  runNumber: number;
   id: string;
   name: string;
   completedAt: string | null;
-  geneRows: number;
+  geneRows: number | null;
   gseaRuns: ProjectGseaRun[];
 };
 
@@ -237,7 +239,7 @@ export type Artifact = {
   paths: FigureAssets;
 };
 
-export type GseaRunSettings = { gmtPath: string; config: Record<string, unknown> };
+export type GseaRunSettings = { runName?: string; gmtPath: string; config: Record<string, unknown> };
 
 export type ProjectFigure = {
   visualization: VisualizationResult | null;

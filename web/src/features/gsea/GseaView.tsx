@@ -1,3 +1,4 @@
+import { Input } from "../../../vendor/beui/components/motion/input";
 import { ParameterDisclosure } from "../../components/ParameterDisclosure";
 import { Card } from "../../../vendor/beui/components/motion/card";
 import { Button } from "../../../vendor/beui/components/motion/button/base";
@@ -28,7 +29,8 @@ type Props = {
 
 export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChange, onGsea, runOperation, operationBusy, onProgress }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const { gmtPath, expectedInputSha256, config } = draft;
+  const { gmtPath, expectedInputSha256, config, runName = "" } = draft;
+  const defaultName = fileName(gmtPath).replace(/\.gmt$/i, "") || "Pathway enrichment";
   const { permutation_seed: seed, clp_n_permutations: permutations, clp_pvalue_cutoff: pCutoff,
     clp_min_gene_set_size: minSize, max_gene_set_size: maxSize, clp_by: algorithm } = config;
   const [busy, setBusy] = useState(false);
@@ -85,7 +87,7 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
       await runOperation(async request => {
         const result = await request({ command: "gsea", gmtPath, expectedInputSha256, parameters: config });
         onProgress("GSEA complete.");
-        await onGsea(result, { gmtPath, config });
+        await onGsea(result, { gmtPath, config, runName: runName.trim() || defaultName });
       });
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : String(requestError));
@@ -108,6 +110,8 @@ export function GseaView({ analysis, screenCheckpointMissing, draft, onDraftChan
           <input accept=".gmt" hidden onChange={browserGmt} ref={fileInput} type="file" />
         </div>
         {!gmtPath && allowDrop && <small>Or drop a GMT file on the button.</small>}
+        <Input label="GSEA run name" value={runName} maxLength={120} placeholder={defaultName}
+          disabled={operationBusy || busy} onChange={value => onDraftChange(current => ({ ...current, runName: value }))}/>
         <ParameterDisclosure label="GSEA parameters"><div className="field-grid">
           <SelectField label="Algorithm" value={algorithm} options={["multilevel", "permute"]} optionLabels={{multilevel:"Multilevel",permute:"Permutation"}} onChange={value => updateConfig("clp_by", value)} />
           <NumberField label="Permutation seed" max={rIntegerMax} value={seed} onChange={value => updateConfig("permutation_seed", value)}/>

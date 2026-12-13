@@ -1,7 +1,7 @@
 import type { GseaRunSettings } from "@atop-screen/ipc-contracts";
 import { gseaDefaults, isRInteger, readSavedInputChecksum } from "../../domain/analysis-settings";
 
-export type GseaDraft = { gmtPath: string; expectedInputSha256?: string; config: typeof gseaDefaults };
+export type GseaDraft = { runName?: string; gmtPath: string; expectedInputSha256?: string; config: typeof gseaDefaults };
 
 export function selectGseaInput(draft: GseaDraft, gmtPath: string, checksum?: unknown): GseaDraft {
   return { ...draft, gmtPath, expectedInputSha256: gmtPath ? readSavedInputChecksum(checksum) : undefined };

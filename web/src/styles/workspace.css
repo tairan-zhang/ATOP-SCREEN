@@ -430,7 +430,15 @@ html[data-atop-resizing] * { user-select:none!important; cursor:col-resize!impor
 .project-list button > span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .project-list button > svg:first-child, .project-list button:enabled:hover { color:var(--primary); }
 .project-list button > svg:last-child { color:var(--muted-foreground); }
-.project-list button + button { border-top:1px solid var(--border); }
+.project-list button + button, .home-analysis + .home-analysis { border-top:1px solid var(--border); }
+.home-analysis details { padding:0 0 10px 35px; }
+.home-analysis summary { color:var(--primary); font-size:13px; cursor:pointer; padding-block:4px; }
+.home-analysis small, .project-library__gsea-runs small { display:block; font-weight:400; color:var(--muted-foreground); }
+.project-library__gsea-runs button span { text-align:left; overflow-wrap:anywhere; }
+.workspace-sidebar [data-current-run] { font-weight:600; }
+.workspace-sidebar [data-current-run] > svg { color:var(--primary); }
+.workspace-sidebar .lg-sidebar-menu-item[data-open] > [data-lg-sidebar-row],
+.workspace-sidebar [data-lg-sidebar-row][aria-expanded] { padding-right:30px; }
 @container (width < 630px) {
   .toolbar-group button > span { display:none; }
   .toolbar-group button:has(span) { padding:0; }

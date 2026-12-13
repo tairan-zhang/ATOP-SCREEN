@@ -2,6 +2,7 @@ import { Button } from "../../vendor/glisse/button";
 import { Modal } from "../../vendor/glisse/modal";
 import { useRef, useState } from "react";
 import type { Project } from "@atop-screen/ipc-contracts";
+import { runTitle, runDetail } from "../domain/run-labels";
 import { Icon } from "./Icon";
 import { ErrorBanner } from "./WorkspacePrimitives";
 
@@ -124,13 +125,13 @@ export function ProjectLibrary({ openingId, openError, onChoose, onClose, onRemo
               {removingProject?.phase === "failed" && <ErrorBanner message={removingProject.message}/>}
               {expanded ? <div className="project-library__analyses" id={`project-analyses-${project.id}`}>
                 {analyses.length ? analyses.map((analysis) => <article className="project-library__analysis" key={analysis.id}>
-                  <div className="project-library__analysis-main"><span className="project-library__branch-icon"><Icon name="flask" size={15} /></span><div><strong>{analysis.name}</strong><small>{analysis.geneRows.toLocaleString()} {analysis.geneRows === 1 ? "gene row" : "gene rows"} · {formatDate(analysis.completedAt ?? project.updatedAt)}</small></div></div>
-                  <div className="project-library__analysis-actions"><Button size="sm" aria-label={`Open results for ${analysis.name}`} disabled={cannotOpen} onClick={() => onOpenAnalysis(project, analysis.id)}>Open Results</Button></div>
+                  <div className="project-library__analysis-main"><span className="project-library__branch-icon"><Icon name="flask" size={15} /></span><div><strong>{runTitle(analysis)}</strong><small>{runDetail(analysis)}</small></div></div>
+                  <div className="project-library__analysis-actions"><Button size="sm" aria-label={`Open results for ${runTitle(analysis)}`} disabled={cannotOpen} onClick={() => onOpenAnalysis(project, analysis.id)}>Open Results</Button></div>
                   {analysis.gseaRuns.length > 0 && <div className="project-library__gsea-runs">
                     <div className="project-library__gsea-label">GSEA runs</div>
                     {analysis.gseaRuns.map((run) => <Button size="sm" icon={<Icon name="bar"/>}
-                      aria-label={`Open ${run.name} for ${analysis.name}`} disabled={cannotOpen} key={run.id} onClick={() => onOpenGsea(project, analysis.id, run.id)}>
-                      {run.name}
+                      aria-label={`Open ${runTitle(run)} for ${runTitle(analysis)}`} disabled={cannotOpen} key={run.id} onClick={() => onOpenGsea(project, analysis.id, run.id)}>
+                      <span>{runTitle(run)}<small>{runDetail(run)}</small></span>
                     </Button>)}
                   </div>}
                 </article>) : <div className="project-library__analyses-empty">No saved analyses.</div>}

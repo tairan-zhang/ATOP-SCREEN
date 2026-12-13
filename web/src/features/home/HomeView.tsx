@@ -1,11 +1,12 @@
 import type { Project, View } from "@atop-screen/ipc-contracts";
+import { runTitle, runDetail } from "../../domain/run-labels";
 import { Icon } from "../../components/Icon";
 
 type HomeProps = {
   project: Project;
   analysisReady: boolean;
   onNavigate: (view: View) => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, gseaId?: string) => void;
 };
 
 const actions = [
@@ -37,11 +38,19 @@ export function HomeView({ project, analysisReady, onNavigate, onOpen }: HomePro
     <section>
       <h3>Saved Analyses</h3>
       {analyses.length ? <div className="project-list">
-        {analyses.map(entry => <button type="button" key={entry.id} onClick={() => onOpen(entry.id)}>
-          <Icon name="table" size={19}/>
-          <span>{entry.name}<small>{entry.geneRows.toLocaleString()} {entry.geneRows === 1 ? "row" : "rows"} · {entry.gseaRuns.length} pathway {entry.gseaRuns.length === 1 ? "run" : "runs"}</small></span>
-          <Icon name="chevronRight"/>
-        </button>)}
+        {analyses.map(entry => <div key={entry.id} className="home-analysis">
+          <button type="button" onClick={() => onOpen(entry.id)}>
+            <Icon name="table" size={19}/>
+            <span>{runTitle(entry)}<small>{runDetail(entry)}</small></span>
+            <Icon name="chevronRight"/>
+          </button>
+          {entry.gseaRuns.length > 0 && <details>
+            <summary>{entry.gseaRuns.length} GSEA {entry.gseaRuns.length === 1 ? "run" : "runs"}</summary>
+            {entry.gseaRuns.map(run => <button key={run.id} type="button" onClick={() => onOpen(entry.id, run.id)}>
+              <Icon name="bar"/><span>{runTitle(run)}<small>{runDetail(run)}</small></span><Icon name="chevronRight"/>
+            </button>)}
+          </details>}
+        </div>)}
       </div> : <p className="muted">No saved analyses.</p>}
     </section>
   </div>;

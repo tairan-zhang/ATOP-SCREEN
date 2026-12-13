@@ -7,7 +7,7 @@ const {
   currentAnalysis, currentInput, projectManifestForDisk,
 } = require("./project-manifest.cjs");
 const {
-  revisionReference, matchesSourceCheckpoint, findScreenRevision, findGseaRevision, followsScreen, selectAnalysisOutputs,
+  archiveBranches, revisionReference, matchesSourceCheckpoint, findScreenRevision, findGseaRevision, followsScreen, selectAnalysisOutputs,
 } = require("./project-revisions.cjs");
 const { projectLockName } = require("./project-write-lock.cjs");
 const { createProjectRegistry } = require("./project-registry.cjs");
@@ -119,6 +119,28 @@ function isSavedHistoryEntry(entry) {
   return isRecord(entry) && typeof entry.id === "string" && entry.id.trim().length > 0;
 }
 
+function runName(name, file, fallback) {
+  const base = typeof file === "string" ? path.parse(file).name : "";
+  return (String(name || "").trim() || base || fallback).slice(0, 120);
+}
+
+function screenFolder(root, owner, view) {
+  const folder = path.dirname(path.resolve(root, view.screen.resultFile));
+  return path.basename(folder) === "screen" && owner.id !== "analysis-legacy"
+    ? path.dirname(folder) : path.resolve(root, owner.directory);
+}
+
+function sourceBranch(manifest, payload) {
+  const id = payload.analysisId || manifest.currentAnalysisId;
+  const branch = archiveBranches(manifest).find(item => item.view.id === id);
+  if (!branch && id) throw new Error("The selected analysis is no longer available.");
+  const reference = revisionReference(manifest.workspacePath, payload.screenResultFile);
+  if (branch && reference && reference !== branch.view.screen?.resultFile) {
+    throw new Error("The selected analysis does not match the saved screen.");
+  }
+  return branch;
+}
+
 function createProjectStore({ app }) {
   const registry = createProjectRegistry(app.getPath("userData"), readProjectManifest);
 
@@ -222,25 +244,31 @@ function createProjectStore({ app }) {
       throw new Error("The selected folder contains an invalid ATOP project manifest");
     }
     const history = readProjectHistory(manifest, { allowUnavailable: true });
+    const project = projectSummary(manifest);
     return {
       existing: true,
       folderPath: workspacePath,
       name: manifest.name || folderName,
       historyCount: history?.length ?? 0,
-      analysisCount: manifest.analyses.length,
+      analysisCount: project.analysisCount,
       hasOtherFiles: true,
-      project: projectSummary(manifest),
+      project,
     };
   }
 
   function projectSummary(manifest) {
-    const analyses = manifest.analyses.map((analysis) => ({
+    const analyses = archiveBranches(manifest).map(({ view: analysis }, index) => ({
+      runNumber: index + 1,
       id: analysis.id,
       name: analysis.name,
       completedAt: analysis.completedAt || null,
-      geneRows: Number(analysis.geneRows || 0),
-      gseaRuns: (analysis.gseaRuns || []).map((gsea) => ({ id: gsea.id, name: gsea.name, completedAt: gsea.completedAt || null, pathwayRows: Number(gsea.pathwayRows || 0) })),
-    }));
+      geneRows: analysis.geneRows == null ? null : Number(analysis.geneRows),
+      gseaRuns: analysis.gseaRuns.map((gsea, childIndex) => ({
+        id: gsea.id, runNumber: childIndex + 1,
+        name: runName(gsea.name === "Pathway enrichment" ? "" : gsea.name, gsea.sourcePath, "Pathway enrichment"),
+        completedAt: gsea.completedAt || null, pathwayRows: Number(gsea.pathwayRows || 0),
+      })).reverse(),
+    })).reverse();
     return {
       id: manifest.id,
       name: manifest.name,
@@ -323,10 +351,15 @@ function createProjectStore({ app }) {
       if (legacy != null) return workspaceReferences(root, legacy, rebaseLegacyPath);
       return undefined;
     }
-    const selectedAnalysis = manifest.analyses.find((record) => record.id === selection.analysisId)
-      || currentAnalysis(manifest);
+    const analysisId = selection.analysisId ?? currentAnalysis(manifest)?.id;
+    const branch = archiveBranches(manifest).find(item => item.view.id === analysisId);
+    const selectedAnalysis = branch?.view;
+    if (selection.analysisId && !branch) throw new Error("The selected analysis is no longer available.");
+    if (selection.gseaId && !selectedAnalysis?.gseaRuns.some(run => run.id === selection.gseaId)) {
+      throw new Error("The selected GSEA run is unavailable for this analysis.");
+    }
     const { screen, input, gsea: currentGsea, plots } = selectAnalysisOutputs(
-      manifest, selectedAnalysis, selection.gseaId,
+      manifest, selectedAnalysis, selection.gseaId, branch?.owner.id,
     );
     const inspection = readResult(screen?.inspectionFile, "inspection", (result) =>
       inputInspection(result, input?.fileName || "Count matrix"), { allowStoredNull: true });
@@ -444,14 +477,12 @@ function createProjectStore({ app }) {
 
   function saveAnalysis(revision, payload) {
     const { manifest } = revision;
-    const analysisId = payload.analysisId || `analysis-${Date.now()}-${randomUUID().slice(0, 6)}`;
-    const existingAnalysis = manifest.analyses.find((record) => record.id === analysisId);
-    const analysisName = String(payload.analysisName || "Screen analysis").trim().slice(0, 120) || "Screen analysis";
+    const analysisId = payload.analysisId && !manifest.analyses.some(item => item.id === payload.analysisId)
+      ? payload.analysisId : `analysis-${Date.now()}-${randomUUID().slice(0, 8)}`;
+    const analysisName = runName(payload.analysisName, payload.sourcePath, "Screen analysis");
     const analysesRoot = manifest.directories.analyses || path.join(manifest.workspacePath, "analyses");
     manifest.directories.analyses = analysesRoot;
-    const analysisDirectory = existingAnalysis && existingAnalysis.id !== "analysis-legacy"
-      ? path.resolve(manifest.workspacePath, existingAnalysis.directory)
-      : path.join(analysesRoot, `${safeName(analysisName)}-${safeName(analysisId.slice(-6), "run")}`);
+    const analysisDirectory = path.join(analysesRoot, `${safeName(analysisName)}-${safeName(analysisId.slice(-8), "run")}`);
     return commitSnapshot(revision, analysisDirectory, historyForSave(manifest, payload), (snapshotDirectory) => {
       const screenDirectory = path.join(snapshotDirectory, "screen");
       const inputPath = copySnapshotInput(payload.sourcePath, snapshotDirectory, payload.analysis?.summary?.parameters?.input_sha256);
@@ -481,10 +512,6 @@ function createProjectStore({ app }) {
         artifacts: artifacts || {},
         completedAt: now,
       };
-      const screenRevisions = existingAnalysis?.screenRevisions || [];
-      if (existingAnalysis?.screen) {
-        screenRevisions.push({ screen: existingAnalysis.screen, input: existingAnalysis.input });
-      }
       const analysisRecord = {
         id: analysisId,
         name: analysisName,
@@ -493,13 +520,10 @@ function createProjectStore({ app }) {
         screen,
         geneRows: Number(savedAnalysis.summary?.geneRows || 0),
         completedAt: now,
-        gseaRuns: existingAnalysis?.gseaRuns || [],
-        gseaRevisions: existingAnalysis?.gseaRevisions || [],
+        gseaRuns: [],
         currentGseaId: null,
-        screenRevisions,
       };
-      const records = manifest.analyses.filter((record) => record.id !== analysisId);
-      manifest.analyses = [...records, analysisRecord];
+      manifest.analyses.push(analysisRecord);
       manifest.currentAnalysisId = analysisId;
       delete manifest.input;
       manifest.updatedAt = now;
@@ -515,13 +539,16 @@ function createProjectStore({ app }) {
 
   function saveGsea(revision, payload) {
     const { manifest } = revision;
-    const analysis = manifest.analyses.find((record) => record.id === (payload.analysisId || manifest.currentAnalysisId));
-    if (!analysis) throw new Error("Save a Screen analysis before saving pathway enrichment");
-    const sourceRevision = findScreenRevision(analysis, revisionReference(manifest.workspacePath, payload.screenResultFile));
+    const branch = sourceBranch(manifest, payload);
+    if (!branch) throw new Error("Save a Screen analysis before saving pathway enrichment");
+    const { owner: analysis, view: sourceRevision } = branch;
     if (!sourceRevision?.screen?.resultFile) throw new Error("The source screen revision is unavailable");
     requireSourceCheckpoint(manifest.workspacePath, sourceRevision.screen, payload.gsea?.screenCheckpointId, "Screen");
-    const gseaId = payload.gseaId || `gsea-${Date.now()}-${randomUUID().slice(0, 6)}`;
-    const baseDirectory = path.resolve(manifest.workspacePath, analysis.directory, "gsea", safeName(gseaId, "run"));
+    const gseaId = payload.gseaId && !analysis.gseaRuns?.some(run => run.id === payload.gseaId)
+      ? payload.gseaId : `gsea-${Date.now()}-${randomUUID().slice(0, 8)}`;
+    const gseaName = runName(payload.gseaName, payload.gmtPath, "Pathway enrichment");
+    const parent = screenFolder(manifest.workspacePath, analysis, sourceRevision);
+    const baseDirectory = path.join(parent, "gsea", `${safeName(gseaName)}-${safeName(gseaId.slice(-8), "run")}`);
     return commitSnapshot(revision, baseDirectory, historyForSave(manifest, payload), (gseaDirectory) => {
       const sourcePath = copySnapshotInput(payload.gmtPath, gseaDirectory, payload.gsea?.parameters?.gmt_sha256);
       const artifacts = copyArtifacts(payload.gsea?.artifacts, gseaDirectory);
@@ -535,7 +562,7 @@ function createProjectStore({ app }) {
       const now = new Date().toISOString();
       const gseaRecord = {
         id: gseaId,
-        name: String(payload.gseaName || "Pathway enrichment").trim().slice(0, 120) || "Pathway enrichment",
+        name: gseaName,
         resultFile: revisionReference(manifest.workspacePath, resultFile),
         checkpointId: savedGsea.checkpointId,
         configFile: path.relative(manifest.workspacePath, configFile),
@@ -545,14 +572,14 @@ function createProjectStore({ app }) {
         pathwayRows: Number((savedGsea.positive?.length || 0) + (savedGsea.negative?.length || 0)),
         screenResultFile: sourceRevision.screen.resultFile,
       };
-      const runs = analysis.gseaRuns ?? [];
-      const previous = runs.find((record) => record.id === gseaId);
-      if (previous) (analysis.gseaRevisions ??= []).push(previous);
-      analysis.gseaRuns = [...runs.filter((record) => record.id !== gseaId), gseaRecord];
-      if (sourceRevision === analysis) analysis.currentGseaId = gseaId;
+      (analysis.gseaRuns ??= []).push(gseaRecord);
+      if (sourceRevision.id === analysis.id) {
+        analysis.currentGseaId = gseaId;
+        manifest.currentAnalysisId = analysis.id;
+      }
       manifest.updatedAt = now;
       return {
-        project: projectSummary(manifest), analysisId: analysis.id, gseaId,
+        project: projectSummary(manifest), analysisId: sourceRevision.id, gseaId,
         gseaResultFile: gseaRecord.resultFile, gsea: savedGsea,
         gseaRun: { gmtPath: sourcePath ?? "", config: settings },
       };
@@ -563,8 +590,9 @@ function createProjectStore({ app }) {
     const { manifest } = revision;
     const createdAt = new Date().toISOString();
     const plotId = `plot-${Date.now()}-${randomUUID().slice(0, 6)}`;
-    const activeAnalysis = manifest.analyses.find((record) => record.id === (payload.analysisId || manifest.currentAnalysisId));
-    const sourceRevision = findScreenRevision(activeAnalysis, revisionReference(manifest.workspacePath, payload.screenResultFile));
+    const branch = sourceBranch(manifest, payload);
+    const activeAnalysis = branch?.owner;
+    const sourceRevision = branch && findScreenRevision(activeAnalysis, branch.view.screen?.resultFile);
     if (payload.screenResultFile && !sourceRevision) throw new Error("The source screen revision is unavailable");
     const pathway = findGseaRevision(activeAnalysis, revisionReference(manifest.workspacePath, payload.gseaResultFile));
     if (payload.gseaResultFile && (!pathway || !followsScreen(pathway, activeAnalysis, sourceRevision))) {
@@ -572,9 +600,11 @@ function createProjectStore({ app }) {
     }
     requireSourceCheckpoint(manifest.workspacePath, sourceRevision?.screen, payload.visualization?.screenCheckpointId, "Screen");
     requireSourceCheckpoint(manifest.workspacePath, pathway, payload.visualization?.gseaCheckpointId, "GSEA");
-    const plotsRoot = activeAnalysis
-      ? path.resolve(manifest.workspacePath, activeAnalysis.directory, "plots")
-      : manifest.directories.plots;
+    const plotsRoot = pathway
+      ? path.resolve(manifest.workspacePath, path.dirname(pathway.resultFile), "plots")
+      : sourceRevision?.screen?.resultFile
+        ? path.join(screenFolder(manifest.workspacePath, activeAnalysis, sourceRevision), "plots")
+        : manifest.directories.plots;
     return commitSnapshot(revision, path.join(plotsRoot, plotId), null, (plotDirectory) => {
       const assets = copyArtifacts(payload.visualization?.assets, plotDirectory) || {};
       const savedVisualization = { ...payload.visualization, assets };

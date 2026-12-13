@@ -5,6 +5,9 @@ import {
 } from "../../vendor/glisse/sidebar";
 import type { GseaResult, ProcessResult, Project, View } from "@atop-screen/ipc-contracts";
 import type { PlotSection } from "../domain/analysis-settings";
+import { useEffect, useState } from "react";
+import type { ProjectAnalysis } from "@atop-screen/ipc-contracts";
+import { runTitle, runDetail } from "../domain/run-labels";
 import { Icon } from "./Icon";
 
 type ModuleLink = { id: string; label: string; icon: string; view: View; plotSection?: PlotSection; requiresAnalysis?: boolean; requiresGsea?: boolean };
@@ -31,13 +34,41 @@ type Props = {
   onNavigate: (view: View, section?: PlotSection) => void;
   onOpenAnalysis: (id: string) => void; onOpenGsea: (id: string, runId: string) => void;
   open: boolean;
+  activeAnalysisId: string | null;
+  activeGseaId: string | null;
 };
+
+function ArchiveBranch({ item, activeAnalysisId, activeGseaId, onOpenAnalysis, onOpenGsea }:
+  Pick<Props, "activeAnalysisId" | "activeGseaId" | "onOpenAnalysis" | "onOpenGsea"> & { item: ProjectAnalysis }) {
+  const active = activeAnalysisId === item.id;
+  const [open, setOpen] = useState(active);
+  useEffect(() => { if (active) setOpen(true); }, [active, activeGseaId]);
+  return <SidebarMenuItem collapsible={item.gseaRuns.length > 0} open={open} onOpenChange={setOpen}>
+    <SidebarMenuButton title={[runTitle(item), runDetail(item)].join("\n")} data-current-run={active || undefined}
+      aria-label={`${runTitle(item)}${active ? ", current analysis" : ""}`}
+      onClick={event => { event.preventDefault(); setOpen(true); onOpenAnalysis(item.id); }}>
+      <Icon name={active ? "check" : "flask"}/><span>{runTitle(item)}</span>
+    </SidebarMenuButton>
+    {item.gseaRuns.length > 0 && <SidebarMenuSub>
+      {item.gseaRuns.map(run => {
+        const current = active && activeGseaId === run.id;
+        return <SidebarMenuSubItem key={run.id}>
+          <SidebarMenuSubButton title={[runTitle(run), runDetail(run)].join("\n")} data-current-run={current || undefined}
+            aria-label={`${runTitle(run)} for ${runTitle(item)}${current ? ", current run" : ""}`}
+            onClick={() => onOpenGsea(item.id, run.id)}>
+            <Icon name={current ? "check" : "bar"}/><span>{runTitle(run)}</span>
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>;
+      })}
+    </SidebarMenuSub>}
+  </SidebarMenuItem>;
+}
 
 export function Sidebar(props: Props) {
   return <GlisseSidebar id="workspace-project-sidebar" collapsible="offcanvas"
     onKeyDown={event => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-      const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-lg-sidebar-row]:enabled"));
+      const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("[data-lg-sidebar-row]:enabled:not([data-lg-collapsed] *)"));
       const index = rows.indexOf(event.target as HTMLElement);
       if (index < 0) return;
       event.preventDefault();
@@ -78,16 +109,9 @@ export function Sidebar(props: Props) {
       {Boolean(props.project.analyses?.length) && <SidebarGroup>
         <SidebarGroupLabel>Saved analyses</SidebarGroupLabel>
         <SidebarGroupContent><SidebarMenu>
-          {props.project.analyses?.map(item => <SidebarMenuItem key={item.id}>
-            <SidebarMenuButton title={item.name} onClick={() => props.onOpenAnalysis(item.id)}><Icon name="flask"/><span>{item.name}</span></SidebarMenuButton>
-            {item.gseaRuns.length > 0 && <SidebarMenuSub>
-              {item.gseaRuns.map(run => <SidebarMenuSubItem key={run.id}>
-                <SidebarMenuSubButton title={run.name} onClick={() => props.onOpenGsea(item.id, run.id)}>
-                  <Icon name="bar"/><span>{run.name}</span>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>)}
-            </SidebarMenuSub>}
-          </SidebarMenuItem>)}
+          {props.project.analyses?.map(item => <ArchiveBranch key={item.id} item={item}
+            activeAnalysisId={props.activeAnalysisId} activeGseaId={props.activeGseaId}
+            onOpenAnalysis={props.onOpenAnalysis} onOpenGsea={props.onOpenGsea}/>)}
         </SidebarMenu></SidebarGroupContent>
       </SidebarGroup>}
     </SidebarContent>
