@@ -11,7 +11,19 @@ The app includes the R runtime, C++ permutation engine, pathway-analysis package
 
 ### First launch
 
-This build uses an ad hoc signature and has not been notarized by Apple. If macOS says it cannot verify the developer, dismiss the message after the first open attempt. For the app downloaded from this repository, go to **System Settings → Privacy & Security → Open Anyway**, authenticate if prompted and select **Open**. The exception applies to this app. [Apple’s first-launch instructions](https://support.apple.com/en-us/102445)
+The public **v0.1.5** DMG is ad hoc signed and has not been notarized by Apple. Only open it if you trust the source. Download the DMG and [matching SHA-256 file](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.5/ATOP-SCREEN-0.1.5-macos-arm64.dmg.sha256) from the [same release](https://github.com/tairan-zhang/ATOP-SCREEN/releases/tag/v0.1.5). To check the DMG saved in Downloads, run this optional command in Terminal.
+
+```sh
+shasum -a 256 "$HOME/Downloads/ATOP-SCREEN-0.1.5-macos-arm64.dmg"
+```
+
+Compare the first 64 characters with the checksum file. For this release the expected SHA-256 is `39f35eedb183e0c24c4914850413192abf92543688331b50cc7d92ee04d70553`. A match confirms file integrity. It does not establish that the app is safe.
+
+1. Try opening the copy in Applications once. If macOS cannot verify the developer, dismiss that alert.
+2. If you trust the verified copy, open **Apple menu → System Settings → Privacy & Security**. Scroll to **Security**, find the notice for **ATOP SCREEN**, then click **Open Anyway**.
+3. Authenticate if asked and confirm **Open**. Next time, use Applications as usual.
+
+If the option is missing, try opening the installed copy again, then return to Privacy & Security. On a managed Mac, contact your administrator. Leave system-wide protections enabled. If the checksum differs, the app appears damaged, or macOS reports a threat, stop and check the download source. [Apple’s guidance](https://support.apple.com/en-us/102445)
 
 ## Run the example
 

@@ -4,7 +4,13 @@ ATOP-SCREEN analyzes CRISPR screen count matrices on your Mac. It ranks genes fo
 
 **[Download ATOP-SCREEN for Mac (Apple silicon, DMG)](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.5/ATOP-SCREEN-0.1.5-macos-arm64.dmg)** · [Installation and first analysis](docs/INSTALL.md) · [中文安装指南](docs/INSTALL.zh-CN.md)
 
-The installer requires an Apple silicon Mac running macOS 14 or later. Open the disk image, drag **ATOP SCREEN** to **Applications**, then open it from Applications. The app includes R, the analysis packages, MAGeCK and its Python runtime. For the macOS security prompt, see the [first-launch instructions](docs/INSTALL.md#first-launch).
+## Install and open on Mac
+
+1. Use an **Apple silicon Mac with macOS 14 or later**. Download the DMG above, open it, and drag **ATOP SCREEN** to **Applications**. Eject the disk image.
+2. Open **Finder → Applications → ATOP SCREEN**. R, the required packages, Python and MAGeCK are included. No terminal setup or separate runtime installation is needed.
+3. If macOS cannot verify the developer, dismiss the alert. This build is ad hoc signed and has not been notarized by Apple. Only if you trust the download and have [verified the DMG](docs/INSTALL.md#first-launch), go to **System Settings → Privacy & Security → Security**, find **ATOP SCREEN** and choose **Open Anyway**. Confirm when prompted.
+
+If macOS reports damage or malware, stop. See [First launch](docs/INSTALL.md#first-launch) or [中文首次打开说明](docs/INSTALL.zh-CN.md#首次打开).
 
 ## Analyze a screen
 
