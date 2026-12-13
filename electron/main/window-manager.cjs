@@ -7,10 +7,9 @@ function createMainWindow({ BrowserWindow, app, preload }) {
   const window = new BrowserWindow({
     ...state.bounds,
     show: false,
-    titleBarStyle: toolbar ? "default" : mac ? "hiddenInset" : "hidden",
+    titleBarStyle: process.platform === "win32" || toolbar ? "default" : mac ? "hiddenInset" : "hidden",
     ...(mac ? { vibrancy: "sidebar", visualEffectState: "followWindow" } : {}),
     ...(mac && !toolbar ? { trafficLightPosition: { x: 19, y: 19 } } : {}),
-    titleBarOverlay: process.platform === "win32" ? { color: "#111315", symbolColor: "#e6e9ef", height: 36 } : undefined,
     backgroundColor: mac ? "#00000000" : require("electron").nativeTheme.shouldUseDarkColors ? "#191919" : "#fafafa",
     webPreferences: {
       nodeIntegration: false,
@@ -23,6 +22,13 @@ function createMainWindow({ BrowserWindow, app, preload }) {
   window.atopToolbar = toolbar;
   window.on("close", () => state.save(window));
   window.once("ready-to-show", () => {
+    // Attaching a native menu can change the initial outer size at fractional DPI.
+    // Apply the requested work-area bounds once, after the menu is in place.
+    if (process.platform === "win32") {
+      const { x, y, width, height } = state.bounds;
+      const actual = window.getBounds();
+      if (actual.width !== width || actual.height !== height) window.setBounds({ x, y, width, height });
+    }
     state.restore(window);
     window.show();
     window.focus();

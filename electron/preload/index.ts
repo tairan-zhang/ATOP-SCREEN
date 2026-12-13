@@ -55,7 +55,7 @@ window.addEventListener("drop", async event => {
     const selected = await invoke(files.acceptDrop, kind, file);
     if (receive === receivers.get(kind)) receive(selected, "");
   } catch {
-    if (receive === receivers.get(kind)) receive(null, "Choose a supported file that is available on this Mac.");
+    if (receive === receivers.get(kind)) receive(null, "Choose a supported file that is available on this computer.");
   }
 }, true);
 

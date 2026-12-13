@@ -1,6 +1,8 @@
 # ATOP-SCREEN 分析设置与复现
 
-[macOS 安装与首次运行](INSTALL.zh-CN.md)
+[macOS 和 Windows 安装与首次运行](INSTALL.zh-CN.md)
+
+0.1.6 新项目的最小 sgRNA 数默认为 0，参与排名的基因仍须有有效观测。基因检验和固定次数的通路分析默认使用 100,000 次置换。复现旧项目时以保存的版本和参数为准。
 
 ## 起始与终点样本
 
@@ -39,19 +41,19 @@ Top‑N 固定为向上取整的 2/3。设置记录同时给出公式和数值�
 容器运行分析引擎，通过 JSONL 读取任务。宿主机需要可运行 Linux 容器的 Docker。Windows 使用 Docker Desktop 的 Linux containers 模式。先按[构建说明](DEVELOPMENT.md#locked-r-sources)下载并解包锁定的 R 源码归档，在仓库根目录运行下列命令构建镜像。构建会恢复 R 库、编译原生引擎。首次构建需要联网下载基础镜像和系统包。R 源码包随容器构建包提供，逐包校验 SHA‑256 后按锁文件中的依赖顺序安装。
 
 ```sh
-docker build -t atop-screen:0.1.5 .
+docker build -t atop-screen:0.1.6 .
 ```
 
 下面的示例使用一条起始列与三条终点列，同时运行 MAGeCK。以源码根目录为当前目录，在 Linux 或 macOS 运行：
 
 ```sh
-docker run --rm -i -v "$PWD/packaging/container:/work" atop-screen:0.1.5 < packaging/container/example-request.jsonl > result.jsonl
+docker run --rm -i -v "$PWD/packaging/container:/work" atop-screen:0.1.6 < packaging/container/example-request.jsonl > result.jsonl
 ```
 
 Windows PowerShell：
 
 ```powershell
-Get-Content -Raw .\packaging\container\example-request.jsonl | docker run --rm -i --mount "type=bind,source=$((Resolve-Path .\packaging\container).Path),target=/work" atop-screen:0.1.5 | Out-File -Encoding utf8 result.jsonl
+Get-Content -Raw .\packaging\container\example-request.jsonl | docker run --rm -i --mount "type=bind,source=$((Resolve-Path .\packaging\container).Path),target=/work" atop-screen:0.1.6 | Out-File -Encoding utf8 result.jsonl
 ```
 
 标准输出包含进度消息和带任务 id 的结果行。成功行含 `ok: true`。设置文件、RDS 和 MAGeCK 原始表会保存在宿主机的 `packaging/container/output`。处理自己的数据时，用挂载目录内的文件替换示例，修改 JSON 中的列名和路径。每个任务应使用独立的 `artifactDir`。

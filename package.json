@@ -1,6 +1,6 @@
 {
   "name": "atop-screen-desktop",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "ATOP SCREEN desktop workspace for CRISPR screen analysis",
   "author": "ATOP SCREEN",
   "private": true,
@@ -12,7 +12,7 @@
   },
   "main": "electron/main/index.cjs",
   "scripts": {
-    "dev": "npm run build:preload && concurrently -k \"npm run web\" \"wait-on http://127.0.0.1:5173 && ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron electron/main/index.cjs\"",
+    "dev": "npm run build:preload && concurrently -k \"npm run web\" \"wait-on http://127.0.0.1:5173 && node scripts/start-dev.cjs\"",
     "web": "npm --prefix web run dev -- --port 5173 --strictPort",
     "typecheck": "npm --prefix web run typecheck",
     "build:ui": "npm --prefix web run build && npm run build:preload",
@@ -21,7 +21,11 @@
     "start": "electron .",
     "check:version": "node scripts/check-release-version.cjs",
     "package:dir": "npm run check:version && npm run build && electron-builder --dir",
+    "runtime:win": "python scripts/prepare-windows.py .cache/downloads && node scripts/restore-windows.cjs && packaging\\runtime\\windows-x64\\runtime\\R\\bin\\Rscript.exe --vanilla scripts/build-windows-cpp-engine.R --output=packaging/runtime/windows-x64/analysis/lib/atop_permutation_engine.dll && node scripts/package-windows.cjs lock",
+    "package:win": "npm run check:version && npm run typecheck && npm run build && node scripts/package-windows.cjs unpacked",
+    "package:win:nsis": "node scripts/package-windows.cjs nsis",
     "package:mac": "npm run check:version && npm run build && electron-builder --mac dmg --arm64",
+    "test": "node --test tests/window-state.test.cjs tests/export-ui.test.cjs tests/project-runs.test.cjs",
     "lint": "npm run typecheck",
     "postinstall": "npm ci --prefix web --no-audit --no-fund"
   },

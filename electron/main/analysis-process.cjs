@@ -75,6 +75,13 @@ function createAnalysisProcess({ app, artifactStore, getWindow }) {
   }
 
   function signalWorker(session, signal) {
+    if (process.platform === "win32" && session.child.pid && !session.exitError) {
+      // Rscript may have spawned Rterm, Python and the native helper.
+      const taskkill = require("node:path").join(process.env.SystemRoot, "System32", "taskkill.exe");
+      const result = childProcess.spawnSync(taskkill, ["/PID", String(session.child.pid), "/T", "/F"],
+        { windowsHide: true, timeout: 1500, stdio: "ignore" });
+      if (result.status === 0) return;
+    }
     if (!signalWorkerGroup(session.child, signal) && !session.exitError) session.child.kill(signal);
   }
 

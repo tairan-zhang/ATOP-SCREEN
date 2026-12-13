@@ -3,8 +3,8 @@ import {flushSync} from 'react-dom';
 import { Button } from "../vendor/beui/components/motion/button/base";
 
 /** Resize the actual panel each frame; persist preferences only at gesture end. */
-export function WorkspaceResizeHandle({label,controls,className='',target,variable,edge,limits,onCommit,onReset}:{
- label:string;controls:string;className?:string;target:()=>HTMLElement|null;variable:string;edge:'left'|'right';
+export function WorkspaceResizeHandle({label,controls,className='',target,styleOwner,variable,edge,limits,onCommit,onReset}:{
+ label:string;controls:string;className?:string;styleOwner?:string;target:()=>HTMLElement|null;variable:string;edge:'left'|'right';
  limits:()=>{min:number;max:number};onCommit:(width:number)=>void;onReset:()=>void;
 }){
  const callbacks=useRef({target,limits,onCommit,onReset});callbacks.current={target,limits,onCommit,onReset};
@@ -30,7 +30,8 @@ export function WorkspaceResizeHandle({label,controls,className='',target,variab
   const panel=callbacks.current.target();if(!panel)return;
   const button=event.currentTarget,pointer=event.pointerId,startX=event.clientX,initial=panel.getBoundingClientRect().width;
   const bounds=callbacks.current.limits();let next=initial,frame=0,ended=false,moved=false;
-  const oldValue=panel.style.getPropertyValue(variable),oldPriority=panel.style.getPropertyPriority(variable);
+  const style=(styleOwner ? panel.closest<HTMLElement>(styleOwner) ?? panel : panel).style;
+  const oldValue=style.getPropertyValue(variable),oldPriority=style.getPropertyPriority(variable);
   const oldCursor=document.documentElement.style.cursor;
   event.preventDefault();button.focus({preventScroll:true});
   try{button.setPointerCapture(pointer);}catch{/* Window listeners cover capture failures. */}
@@ -38,14 +39,14 @@ export function WorkspaceResizeHandle({label,controls,className='',target,variab
   panel.dataset.liveResize='true';button.classList.add('is-resizing');
   button.setAttribute('aria-valuemin',String(bounds.min));button.setAttribute('aria-valuemax',String(bounds.max));
   window.dispatchEvent(new Event('atop-resize-state'));
-  const apply=()=>{frame=0;panel.style.setProperty(variable,next+'px');announce(next);};
+  const apply=()=>{frame=0;style.setProperty(variable,next+'px');announce(next);};
   const finish=(commit:boolean)=>{
    if(ended)return;ended=true;cancelAnimationFrame(frame);
    window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',cancel);window.removeEventListener('blur',blur);window.removeEventListener('keydown',key,true);window.removeEventListener('resize',cancelResize);button.removeEventListener('lostpointercapture',lost);
    try{button.releasePointerCapture(pointer);}catch{/* Capture may already be released. */}
    const value=commit&&moved?clamp(next):Math.round(initial);
    // Remove the live override before React commits the new preference.
-   if(oldValue)panel.style.setProperty(variable,oldValue,oldPriority);else panel.style.removeProperty(variable);
+   if(oldValue)style.setProperty(variable,oldValue,oldPriority);else style.removeProperty(variable);
    if(commit&&moved)flushSync(()=>callbacks.current.onCommit(value));
    stop.current=undefined;announce(value);button.classList.remove('is-resizing');delete panel.dataset.liveResize;
    delete document.documentElement.dataset.atopResizing;document.documentElement.style.cursor=oldCursor;

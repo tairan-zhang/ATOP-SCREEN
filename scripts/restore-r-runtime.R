@@ -34,7 +34,7 @@ install_source <- function(path, library, record = NULL, git_root = NULL, announ
     }
     log <- tempfile(pattern = "atop-r-install-", fileext = ".log")
     on.exit(unlink(log), add = TRUE)
-    status <- system2(file.path(R.home("bin"), "R"),
+    status <- system2(file.path(R.home("bin"), if (.Platform$OS.type == "windows") "R.exe" else "R"),
                       c("CMD", "INSTALL", "--no-multiarch", "-l", shQuote(library), shQuote(path)),
                       stdout = log, stderr = log)
     if (status != 0L) {

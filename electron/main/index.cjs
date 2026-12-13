@@ -49,7 +49,7 @@ function launchDesktop() {
       app,
       preload: preloadFile(),
     });
-    if (process.platform === "darwin") require("./application-menu.cjs").installApplicationMenu(mainWindow);
+    if (["win32", "darwin"].includes(process.platform)) require("./application-menu.cjs").installApplicationMenu(mainWindow);
     const projectStore = createProjectStore({ app });
     const engine = analysisRoot(app);
     const commands = loadAnalysisCommands(engine);

@@ -16,7 +16,17 @@ const useNarrowTable = widthBelow(1000);
 const useSmallCanvas = widthBelow(740);
 const useSmallWithSidebar = widthBelow(942);
 
-export function useResponsivePanels(table: boolean) {
+export function useResponsivePanels(view: string, section: string) {
+  const table = view === "analysis" || view === "gseaResults";
+  const preference = storageKeys.inspectorHidden + "." + view + (view === "visualize" ? "." + section : "");
+  const [sidebarWidth, setWidth] = useState(() => {
+    const value = readStorage<number | null>(storageKeys.sidebarWidth, null);
+    return value !== null && Number.isFinite(value) && value >= 202 && value <= 360 ? value : null;
+  });
+  const saveSidebarWidth = (width: number | null) => {
+    setWidth(width);
+    writeStorage(storageKeys.sidebarWidth, width);
+  };
   const narrow = useNarrowNavigation();
   const narrowTable = useNarrowTable();
   const small = useSmallCanvas();
@@ -24,9 +34,10 @@ export function useResponsivePanels(table: boolean) {
   const [preferredHidden, setPreferred] = useState(() => readStorage<boolean>(storageKeys.sidebarHidden, false) === true);
   const [temporaryOpen, setTemporary] = useState(false);
   const sidebarCollapsed = narrow ? !temporaryOpen : preferredHidden;
-  const floating = sidebarCollapsed ? small : smallWithSidebar;
   const prioritizeTable = table && narrowTable;
-  const [hidden, setHidden] = useState(false);
+  const floating = prioritizeTable || (sidebarCollapsed ? small : smallWithSidebar);
+  const [hidden, setHidden] = useState(() => readStorage<boolean>(preference, false) === true);
+  useLayoutEffect(() => setHidden(readStorage<boolean>(preference, false) === true), [preference, narrow]);
   const [revealed, setRevealed] = useState(false);
   const inspectorHidden = prioritizeTable ? !revealed : hidden;
 
@@ -47,11 +58,13 @@ export function useResponsivePanels(table: boolean) {
   }, [narrow]);
   const changeInspector = useCallback((open: boolean) => {
     if (prioritizeTable) setRevealed(open);
-    else setHidden(!open);
-  }, [prioritizeTable]);
+    else {
+      setHidden(!open);
+      if (!narrow) writeStorage(preference, !open);
+    }
+  }, [prioritizeTable, preference, narrow]);
   const resetInspector = useCallback(() => {
-    setHidden(false);
     setRevealed(false);
   }, []);
-  return { sidebarCollapsed, changeSidebar, inspectorHidden, changeInspector, resetInspector, floating };
+  return { sidebarWidth, saveSidebarWidth, narrow, sidebarCollapsed, changeSidebar, inspectorHidden, changeInspector, resetInspector, floating };
 }

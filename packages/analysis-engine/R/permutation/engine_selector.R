@@ -2,11 +2,11 @@ engine_selector <- function(
     sgrna_info_dt,
     gene_summary_dt,
     gene_col,
-    N_perm = 1000,
+    N_perm = 100000,
     n_cores = NULL,
     progress_callback = NULL,
     user_engine_choice = "cpp",
-    min_sgrna_threshold = 3, seed = 42L, cpp_load_error = NULL) {
+    min_sgrna_threshold = 0, seed = 42L, cpp_load_error = NULL) {
 
     if (!user_engine_choice %in% c("cpp", "r_parallel")) {
         user_engine_choice <- "cpp"

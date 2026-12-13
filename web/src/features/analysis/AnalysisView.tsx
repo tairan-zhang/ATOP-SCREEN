@@ -218,7 +218,7 @@ export function AnalysisView({
           <NumberField label="Permutation seed" max={rIntegerMax} value={values.permutation_seed} onChange={v => updateValue("permutation_seed",v)}/>
           <NumberField label="Permutations" max={rIntegerMax} value={values.N_perm} onChange={v => updateValue("N_perm",v)}/>
           {!precomputed && <NumberField label="LFC pseudo-count" value={values.pseudo_count_lfc} step="any" onChange={v => updateValue("pseudo_count_lfc",v)}/>}
-          <NumberField label="Minimum sgRNAs per gene" min={1} max={rIntegerMax} value={values.min_sgrna_threshold} onChange={v => updateValue("min_sgrna_threshold",v)}/>
+          <NumberField label="Minimum sgRNAs per gene (0 = no cutoff)" min={0} max={rIntegerMax} value={values.min_sgrna_threshold} onChange={v => updateValue("min_sgrna_threshold",v)}/>
         </div></ParameterDisclosure>
         {!precomputed && <CheckboxField checked={withMageck} label="Run MAGeCK RRA" onChange={withMageck => onDraftChange(current => ({ ...current, withMageck }))}/>}
         <div className="actions run-action"><Button type="submit" disabled={operationBusy || busy || inspecting || Boolean(validationIssue)}>{activity === "analysis" ? <ProcessingIndicator label="Running analysis…"/> : "Start Analysis"}</Button></div>

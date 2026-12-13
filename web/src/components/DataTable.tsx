@@ -11,6 +11,22 @@ const noRows: Row[] = [];
 const rowHeight = 30;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
+// Keep only column indices and a schema fingerprint in local preferences.
+function schemaId(label: string, keys: string[]) {
+  let hash = 2166136261;
+  for (const char of JSON.stringify([label, ...keys]))
+    hash = Math.imul(hash ^ char.codePointAt(0)!, 16777619);
+  return String(hash >>> 0);
+}
+type WidthHistory = [string, [number, number][]][];
+function savedWidths(id: string) {
+  const history = readStorage<WidthHistory>(storageKeys.columnWidths, []);
+  if (!Array.isArray(history)) return new Map<number, number>();
+  const entries = history.find(item => Array.isArray(item) && item[0] === id)?.[1];
+  return new Map<number, number>(Array.isArray(entries) ? entries.filter(entry =>
+    Array.isArray(entry) && Number.isSafeInteger(entry[0]) && Number.isFinite(entry[1])) : []);
+}
+
 const pageSizes = [10, 25, 50, 100, 0];
 
 function matchesCell(value: unknown, term: string) {
@@ -137,7 +153,11 @@ export function DataTable({
       return { key, numeric, minimum, width };
     });
   }, [source]);
-  const [widths, setWidths] = useState(new Map<string, number>());
+  const schema = useMemo(() => schemaId(label, columns.map(column => column.key)), [label, columns]);
+  const [widths, setWidths] = useState(() => savedWidths(schema));
+  const [available, setAvailable] = useState(0);
+  const footer = useRef<HTMLElement>(null);
+  useLayoutEffect(() => setWidths(savedWidths(schema)), [schema]);
   const [sort, setSort] = useState<Sort | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const [finding, setFinding] = useState(false);
@@ -214,9 +234,30 @@ export function DataTable({
     setQuery("");
     setFinding(false);
     setSort(null);
-    setWidths(new Map());
     if (scroll.current) scroll.current.scrollLeft = 0;
   }, [source]);
+
+  // Measure the scrollport (excluding native scrollbars) and reserve the
+  // actual footer height even when pagination wraps onto a second line.
+  useLayoutEffect(() => {
+    const pane = scroll.current, bar = footer.current;
+    if (!pane || !bar) return;
+    const surface = pane.closest<HTMLElement>(".product-surface");
+    const measure = () => {
+      // clientWidth rounds fractional CSS pixels up at some DPI/zoom pairs.
+      // Leave one pixel for rounding to avoid a zero-travel horizontal bar.
+      setAvailable(Math.max(0, pane.clientWidth - 1));
+      surface?.style.setProperty("--pagination-height", Math.ceil(bar.getBoundingClientRect().height) + "px");
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    observer.observe(bar);
+    measure();
+    return () => {
+      observer.disconnect();
+      surface?.style.removeProperty("--pagination-height");
+    };
+  }, [columns.length]);
 
   // Fit the final few rows when the whole table fits at a readable density.
   useLayoutEffect(() => {
@@ -224,6 +265,7 @@ export function DataTable({
     if (!pane || virtual) return;
     const fit = () => {
       const available = pane.clientHeight - rowHeight;
+      pane.toggleAttribute("data-compact", count >= 6 && available < 6 * rowHeight);
       pane.toggleAttribute("data-fit", available >= count * 24 && available < count * rowHeight);
     };
     fit();
@@ -232,6 +274,7 @@ export function DataTable({
     return () => {
       observer.disconnect();
       pane.removeAttribute("data-fit");
+      pane.removeAttribute("data-compact");
     };
   }, [count, virtual, columns.length]);
 
@@ -251,9 +294,41 @@ export function DataTable({
         <td colSpan={columns.length} style={{ height: count * rowHeight, padding: 0 }} />
       </tr>
     ) : null;
-  const sizes = columns.map(({ key, width }) => widths.get(key) ?? width);
-  const resize = (key: string, width: number) =>
-    setWidths((current) => new Map(current).set(key, clamp(width, columns.find(column => column.key === key)?.minimum ?? 64, 1600)));
+  // Distribute spare space only among automatic columns. Limit compression
+  // so wide schemas scroll inside the table instead of hiding every value.
+  let remaining = available, natural = 0, floor = 0;
+  const sizes = columns.map(({ width, minimum }, i) => {
+    const fixed = widths.get(i);
+    if (fixed !== undefined) {
+      const size = clamp(fixed, minimum, 1600);
+      remaining -= size;
+      return size;
+    }
+    const size = Math.max(minimum, Math.ceil(width * .78));
+    natural += width;
+    floor += size;
+    return size;
+  });
+  const ratio = Math.max(0, remaining - floor) / Math.max(1, natural - floor);
+  let remainder = 0;
+  columns.forEach(({ width }, i) => {
+    if (widths.has(i)) return;
+    const exact = remainder + (remaining >= natural ? width * remaining / natural :
+      sizes[i] + (width - sizes[i]) * ratio);
+    sizes[i] = Math.floor(exact + 1e-6);
+    remainder = exact - sizes[i];
+  });
+  const resize = (index: number, width?: number, save = true) => {
+    const next = new Map(widths);
+    if (width === undefined) next.delete(index);
+    else next.set(index, clamp(Math.round(width), columns[index].minimum, 1600));
+    setWidths(next);
+    if (!save) return;
+    const history = readStorage<WidthHistory>(storageKeys.columnWidths, []);
+    const others = Array.isArray(history) ? history.filter(item => Array.isArray(item) && item[0] !== schema) : [];
+    if (next.size) others.unshift([schema, [...next]]);
+    writeStorage(storageKeys.columnWidths, others.slice(0, 32));
+  };
   return (
     <>
       <div
@@ -316,7 +391,7 @@ export function DataTable({
           </colgroup>
           <thead>
             <tr aria-rowindex={1}>
-              {columns.map(({ key, numeric, width }, i) => {
+              {columns.map(({ key, numeric }, i) => {
                 const direction = sort?.key === key ? sort.direction : undefined;
                 return (
                   <th key={key} scope="col" aria-sort={direction} className={numeric ? "numeric" : undefined}>
@@ -343,25 +418,31 @@ export function DataTable({
                       aria-valuemin={columns[i].minimum}
                       aria-valuemax={1600}
                       title="Drag to resize. Double-click or press Return to reset."
-                      onDoubleClick={() => resize(key, width)}
+                      onDoubleClick={() => resize(i)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter") {
                           event.preventDefault();
-                          resize(key, width);
+                          resize(i);
                           return;
                         }
                         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
                         event.preventDefault();
-                        resize(key, sizes[i] + (event.key === "ArrowRight" ? 8 : -8));
+                        resize(i, sizes[i] + (event.key === "ArrowRight" ? 8 : -8));
                       }}
                       onPointerDown={(event) => {
                         if (event.button !== 0) return;
                         const handle = event.currentTarget;
                         handle.setPointerCapture(event.pointerId);
                         const origin = event.clientX;
-                        handle.onpointermove = (move) => resize(key, sizes[i] + move.clientX - origin);
+                        let last: number | undefined;
+                        handle.onpointermove = (move) => {
+                          last = sizes[i] + move.clientX - origin;
+                          resize(i, last, false);
+                        };
                         handle.onlostpointercapture = () => {
                           handle.onpointermove = null;
+                          if (last !== undefined) resize(i, last);
+                          handle.onlostpointercapture = null;
                         };
                       }}
                     />
@@ -395,7 +476,7 @@ export function DataTable({
         </table>
         {!ordered.length && <p className="empty-table">No matching rows</p>}
       </div>
-      <nav className="table-pagination" aria-label={label + " pagination"}>
+      <nav ref={footer} className="table-pagination" aria-label={label + " pagination"}>
         <label>
           <span>
             Rows<span className="page-detail"> per page</span>

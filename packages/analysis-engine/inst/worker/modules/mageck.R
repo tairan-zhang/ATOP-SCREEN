@@ -16,9 +16,10 @@ run_mageck_rra <- function(raw, params, directory) {
     dir.create(directory, recursive = TRUE, showWarnings = FALSE)
     directory <- normalizePath(directory, mustWork = TRUE)
     bin <- Sys.getenv("ATOP_MAGECK_BIN", file.path(runtime_root, "mageck", "bin"))
-    python <- file.path(bin, "python")
+    win <- .Platform$OS.type == "windows"
+    python <- file.path(bin, if (win) "python.exe" else "python")
     cli <- file.path(bin, "mageck")
-    if (!all(file.exists(c(python, cli, file.path(bin, "RRA"))))) stop("Bundled MAGeCK runtime is missing.")
+    if (!all(file.exists(c(python, cli, file.path(bin, if (win) "RRA.exe" else "RRA"))))) stop("Bundled MAGeCK runtime is missing.")
     # MAGeCK starts its native RRA helper by name. Keep generated filenames and
     # sample arguments independent of input paths or column names containing spaces.
     previous_dir <- setwd(directory)
@@ -29,9 +30,9 @@ run_mageck_rra <- function(raw, params, directory) {
     names(counts) <- samples
     utils::write.table(data.frame(sgRNA = ids, Gene = genes, counts, check.names = FALSE),
                        "mageck-input.tsv", sep = "\t", row.names = FALSE, quote = FALSE)
-    run <- function(args) system2(python, c("-IB", shQuote(cli), args), stdout = TRUE, stderr = TRUE)
+    run <- function(args) system2(python, c("-IB", if (win) c("-X", "utf8"), shQuote(cli), args), stdout = TRUE, stderr = TRUE)
     version <- run("--version")
-    if (!identical(trimws(tail(version, 1)), "0.5.9.5")) stop("Expected MAGeCK 0.5.9.5.")
+    if (!is.null(attr(version, "status")) || !identical(trimws(tail(version, 1)), "0.5.9.5")) stop("Expected MAGeCK 0.5.9.5.")
     response <- run(c("test", "-k", "mageck-input.tsv", "-t", paste(head(samples, length(endpoint)), collapse = ","),
                       "-c", paste(tail(samples, length(baseline)), collapse = ","), "-n", "mageck"))
     if (!is.null(attr(response, "status"))) stop("MAGeCK failed: ", paste(tail(response, 8), collapse = "\n"))

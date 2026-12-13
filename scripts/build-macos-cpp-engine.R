@@ -106,6 +106,15 @@ verify_cpp_engine <- function(staged_library, compiler, analysis_root) {
     effects <- lapply(guide_counts, seq_len)
     genes <- paste0("G", seq_along(guide_counts))
     expected_scores <- vapply(effects, scoring$atop_top_n$score, c(positive = 0, negative = 0, retained = 0))
+    all_labels <- c("single", "pair", "absent")
+    at_zero <- bindings$perform_cpp_permutation_test(c(4, 2, 6), c("single", "pair", "pair"),
+        all_labels, 31L, 0L, 42L, FALSE, 1L)
+    at_one <- bindings$perform_cpp_permutation_test(c(4, 2, 6), c("single", "pair", "pair"),
+        all_labels, 31L, 1L, 42L, FALSE, 1L)
+    stopifnot(identical(at_zero$valid_permutation_counts, c(31L, 31L, 0L)) ||
+              isTRUE(all.equal(as.numeric(at_zero$valid_permutation_counts), c(31, 31, 0))))
+    stopifnot(identical(at_zero$P_positive, at_one$P_positive),
+              identical(at_zero$P_negative, at_one$P_negative))
     observed <- bindings$calculate_observed_scores_cpp(
         unlist(effects), rep(genes, guide_counts), genes, min_sgrna_threshold = 1L
     )

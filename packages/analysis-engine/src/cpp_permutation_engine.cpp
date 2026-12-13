@@ -170,7 +170,7 @@ List calculate_observed_scores(
     for (int gene_index = 0; gene_index < n_genes; ++gene_index) {
         const std::size_t begin_index = offsets[static_cast<std::size_t>(gene_index)];
         const std::size_t end_index = offsets[static_cast<std::size_t>(gene_index) + 1U];
-        if (end_index - begin_index < static_cast<std::size_t>(min_sgrna_threshold)) {
+        if (end_index == begin_index || end_index - begin_index < static_cast<std::size_t>(min_sgrna_threshold)) {
             continue;
         }
 
@@ -200,13 +200,13 @@ List calculate_observed_scores_cpp(
     NumericVector diff_scores,
     StringVector gene_labels,
     StringVector unique_genes,
-    int min_sgrna_threshold = 3
+    int min_sgrna_threshold = 0
 ) {
     if (diff_scores.size() != gene_labels.size()) {
         stop("diff_scores and gene_labels must have the same length");
     }
-    if (min_sgrna_threshold < 1) {
-        stop("min_sgrna_threshold must be at least 1");
+    if (min_sgrna_threshold < 0) {
+        stop("min_sgrna_threshold must be nonnegative");
     }
 
     const std::vector<double> scores = as<std::vector<double>>(diff_scores);
@@ -230,8 +230,8 @@ List perform_cpp_permutation_test(
     NumericVector diff_scores,
     StringVector gene_labels,
     StringVector unique_genes,
-    int n_permutations = 1000,
-    int min_sgrna_threshold = 3,
+    int n_permutations = 100000,
+    int min_sgrna_threshold = 0,
     int seed = 42,
     bool show_progress = true,
     int n_threads = 0,
@@ -246,8 +246,8 @@ List perform_cpp_permutation_test(
     if (n_permutations < 1) {
         stop("n_permutations must be at least 1");
     }
-    if (min_sgrna_threshold < 1) {
-        stop("min_sgrna_threshold must be at least 1");
+    if (min_sgrna_threshold < 0) {
+        stop("min_sgrna_threshold must be nonnegative");
     }
     if (permutation_offset < 0) {
         stop("permutation_offset must not be negative");

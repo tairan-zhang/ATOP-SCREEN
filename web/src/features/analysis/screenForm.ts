@@ -74,7 +74,7 @@ export function initialAnalysisValues(columns: string[], saved?: Record<string, 
 
   for (const key of Object.keys(editableDefaults)) {
     const field = key as keyof typeof editableDefaults;
-    const value = saved[field];
+    const value = saved[field] ?? parameters?.[field];
     const validNumber = typeof values[field] === "number" && typeof value === "number" && Number.isFinite(value);
     const validText = typeof values[field] === "string" && typeof value === "string";
     if (validNumber || validText) {
@@ -88,7 +88,7 @@ export function initialAnalysisValues(columns: string[], saved?: Record<string, 
   const mode = typeof requested === "string" && Object.hasOwn(comparisonModeLabels, requested) ? requested : design.comparison_mode;
   values.comparison_mode = typeof mode === "string" && Object.hasOwn(comparisonModeLabels, mode) ? mode : screenDefaults.comparison_mode;
   for (const field of ["gRNA_col", "gene_col", "sequence_col"] as const) {
-    const value = saved[field];
+    const value = saved[field] ?? parameters?.[field];
     if (typeof value === "string") values[field] = value;
     if (field === "sequence_col" && value === null) values[field] = "";
   }
@@ -101,7 +101,7 @@ export function initialAnalysisValues(columns: string[], saved?: Record<string, 
 export function screenSettingsIssue(values: AnalysisValues, ncsEnabled: boolean) {
   if (!isRInteger(values.permutation_seed, 0)) return `Enter a whole-number permutation seed from 0 to ${rIntegerMax}.`;
   if (!isRInteger(values.N_perm, 0)) return `Enter a whole-number permutation count from 0 to ${rIntegerMax}.`;
-  if (!isRInteger(values.min_sgrna_threshold, 1)) return `Enter a whole-number minimum sgRNA count from 1 to ${rIntegerMax}.`;
+  if (!isRInteger(values.min_sgrna_threshold, 0)) return `Enter a whole-number minimum sgRNA count from 0 to ${rIntegerMax}.`;
   if (!Number.isFinite(values.pseudo_count_lfc) || values.pseudo_count_lfc < 0) return "Enter a nonnegative LFC pseudo-count.";
   if (ncsEnabled) {
     const { ncs_threshold, ncs_delta0, ncs_delta1, ncs_delta2 } = values;

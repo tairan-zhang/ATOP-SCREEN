@@ -99,7 +99,7 @@ save_plot_assets <- function(plot_obj, output_dir, stem, width, height, png_dpi)
         on.exit(unlink(plot_snapshot, force = TRUE), add = TRUE)
         saveRDS(plot_obj, plot_snapshot, compress = FALSE)
         output <- system2(
-            file.path(R.home("bin"), "Rscript"),
+            file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript"),
             args = c(
                 "--vanilla",
                 shQuote(renderer),

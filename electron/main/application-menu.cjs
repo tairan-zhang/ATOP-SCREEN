@@ -2,24 +2,28 @@ const { Menu, MenuItem, ipcMain, app } = require("electron");
 const { events } = require("../ipc/channels.json");
 
 function installApplicationMenu(window) {
+  const win = process.platform === "win32";
+  const shortcut = keys => win ? keys.replace("Cmd+Ctrl+S", "Ctrl+B")
+    .replace("Cmd+Option+I", "Ctrl+Alt+I").replace("Cmd+", "Ctrl+") : keys;
   const contents = window.webContents;
   const command = (id, label, accelerator) => ({
-    id, label, accelerator, enabled: false,
+    id, label, accelerator: shortcut(accelerator), enabled: false,
     click: () => {
       if (!contents.isDestroyed()) contents.send(events.workspaceCommand, id);
     },
   });
   const separator = { type: "separator" };
   const menu = Menu.buildFromTemplate([
-    { label: app.name, submenu: [
+    ...win ? [] : [{ label: app.name, submenu: [
       { role: "about" }, separator, command("settings", "Settings…", "Cmd+,"),
       separator, { role: "services" }, separator, { role: "hide" },
       { role: "hideOthers" }, { role: "unhide" }, separator, { role: "quit" },
-    ] },
+    ] }],
     { label: "File", submenu: [
       command("new", "New Analysis", "Cmd+N"),
       command("folder", "Choose Project Folder…", "Cmd+O"),
       command("library", "Manage Projects…", "Cmd+Shift+O"),
+      ...(win ? [separator, command("settings", "Settings…", "Ctrl+,")] : []),
       separator, { role: "close" },
     ] },
     { role: "editMenu" },
@@ -33,7 +37,7 @@ function installApplicationMenu(window) {
       separator, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
       separator, { role: "togglefullscreen" },
     ] },
-    { role: "windowMenu" },
+    win ? { label: "Help", submenu: [{ role: "about" }] } : { role: "windowMenu" },
   ]);
   const edit = menu.items.find(item => item.role === "editmenu")?.submenu;
   if (edit) {
@@ -42,7 +46,11 @@ function installApplicationMenu(window) {
   }
   Menu.setApplicationMenu(menu);
 
-  const updateToolbar = require("./mac-toolbar.cjs").bindToolbar(window, menu);
+  const updateToolbar = win ? state => {
+    const theme = require("electron").nativeTheme;
+    if (["system", "dark", "light"].includes(state.theme) && theme.themeSource !== state.theme)
+      theme.themeSource = state.theme;
+  } : require("./mac-toolbar.cjs").bindToolbar(window, menu);
   function update(event, state) {
     if (event.sender !== contents || event.senderFrame !== contents.mainFrame || !state) return;
     const available = state.enabled === true;

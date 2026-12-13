@@ -37,3 +37,5 @@ config.local.*
 /packaging/runtime/macos-arm64/analysis/
 /packaging/runtime/macos-arm64/.atop-provision*
 /packaging/sources/r/
+/packaging/runtime/windows-x64/
+__pycache__/

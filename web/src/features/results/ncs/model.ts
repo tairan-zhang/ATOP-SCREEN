@@ -144,8 +144,9 @@ export function ncsChartData({ tables, parameters }: NcsChartRequest) {
   const geneColumn = typeof parameters.gene_col === "string" ? parameters.gene_col : screenDefaults.gene_col;
   const guideColumn = typeof parameters.gRNA_col === "string" ? parameters.gRNA_col : screenDefaults.gRNA_col;
   const recordedMinimum = finite(parameters.min_sgrna_threshold);
-  const minGuides = recordedMinimum !== null && Number.isInteger(recordedMinimum) && recordedMinimum > 0
+  const minimum = recordedMinimum !== null && Number.isInteger(recordedMinimum) && recordedMinimum >= 0
     ? recordedMinimum : screenDefaults.min_sgrna_threshold;
+  const minGuides = Math.max(1, minimum);
   const rows = [...tables.sgrna, ...(tables.ncsExcluded ?? [])].map(row => ({
     gene: identifier(row[geneColumn]), guide: identifier(row[guideColumn]),
     effect: finite(row.diff_score), ncs: score(row.NCS),

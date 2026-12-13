@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useContentChange } from "./use-content-change";
 import { SidebarInset, SidebarProvider } from "../../vendor/glisse/sidebar";
+import { WorkspaceResizeHandle } from "../workspace-resize";
 import { ParameterPane } from "../components/ParameterPane";
 import { DataTable, FindRowsButton } from "../components/DataTable";
 import { Icon } from "../components/Icon";
@@ -483,8 +484,8 @@ export function AtopWorkbench() {
     lastOperationMessage.current = message;
     setProgress(message);
   };
-  const { sidebarCollapsed, changeSidebar, inspectorHidden, changeInspector, resetInspector, floating } =
-    useResponsivePanels(view === "analysis" || view === "gseaResults");
+  const { sidebarWidth, saveSidebarWidth, narrow, sidebarCollapsed, changeSidebar, inspectorHidden, changeInspector, resetInspector, floating } =
+    useResponsivePanels(view, plotSection);
   const importing = view === "analysis" && !draft.inspection;
   const inspectorScrollPending = useRef(false);
   useLayoutEffect(() => {
@@ -556,7 +557,7 @@ export function AtopWorkbench() {
     document.title = nativeToolbar ? pageTitle : [noProject ? "" : project.name, pageTitle, "ATOP SCREEN"].filter(Boolean).join(" — ");
   }, [project.name, pageTitle, noProject, nativeToolbar]);
   useEffect(() => {
-    if (window.atop?.platform !== "darwin") return;
+    if (!window.atop || !["darwin", "win32"].includes(window.atop.platform)) return;
     window.atop.setWorkspaceMenu({
       canStart, project: project.workspacePath ? project.name : "", theme,
       table: !!document.querySelector(".find-rows"),
@@ -609,7 +610,8 @@ export function AtopWorkbench() {
     </div>;
   }
 
-  return <SidebarProvider className="product-shell" breakpoint={0} shortcut={desktopApi.platform() === "darwin" ? false : "b"}
+  return <SidebarProvider className="product-shell" breakpoint={0} shortcut={["darwin", "win32"].includes(desktopApi.platform() ?? "") ? false : "b"}
+    style={{ "--sidebar-width": sidebarWidth == null ? undefined : sidebarWidth + "px" } as CSSProperties}
     open={!sidebarCollapsed} onOpenChange={changeSidebar}>
       <div className="workspace-backdrop" data-glisse-backdrop="" aria-hidden="true"/>
       {!noProject && <Sidebar open={!sidebarCollapsed} project={project} activeAnalysisId={activeAnalysisId} activeGseaId={activeGseaId} analysis={analysis} gsea={gsea} view={view} plotSection={plotSection}
@@ -636,6 +638,13 @@ export function AtopWorkbench() {
         {view !== "settings" && progress && progress !== "Choose a project folder to begin" && progress !== "Project opened." &&
           <footer role="status" className="screen-status" title={progress}>{progress}</footer>}
       </SidebarInset>
+      {!noProject && !sidebarCollapsed && !narrow &&
+        <WorkspaceResizeHandle label="Resize sidebar" controls="workspace-project-sidebar" edge="right"
+          className="navigation-resize" variable="--sidebar-width" styleOwner=".product-shell"
+          target={() => document.querySelector<HTMLElement>(".workspace-sidebar")}
+          limits={() => ({min: 202, max: Math.min(360, window.innerWidth - 780)})}
+          onCommit={saveSidebarWidth} onReset={() => saveSidebarWidth(null)}/>}
+
       {projectModal?.kind === "chooser" && <ProjectDialog sheetRef={sheetRef} closing={projectModal.closing} onClose={() => dismiss("chooser")} onCreate={createProject}/>}
       {projectModal?.kind === "library" && <ProjectLibrary sheetRef={sheetRef} closing={projectModal.closing} openingId={openingProjectId} openError={openError} onClose={() => dismiss("library")} onChoose={() => showChooser(projectModal.trigger)}
         currentId={project.id} expansion={libraryExpansion} onClearError={() => setOpenError("")}

@@ -25,7 +25,7 @@ atop_top_n <- local({
 atop_score_genes <- function(ranked_guides, guide_counts, gene_col, min_sgrna_threshold) {
     grouped <- dplyr::group_by(ranked_guides, .data[[gene_col]])
     guide_rows <- dplyr::group_rows(grouped)
-    eligible <- lengths(guide_rows) >= min_sgrna_threshold
+    eligible <- lengths(guide_rows) >= max(1L, min_sgrna_threshold)
     summary <- dplyr::group_keys(grouped)[eligible, , drop = FALSE]
     scores <- vapply(
         guide_rows[eligible],

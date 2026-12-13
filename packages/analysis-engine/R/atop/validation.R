@@ -92,7 +92,7 @@ atop_validate_request <- function(raw_data_df, gRNA_col, gene_col, sequence_col,
         permutation_seed = atop_scalar(permutation_seed, "Permutation seed", 0, TRUE),
         N_perm = atop_scalar(N_perm, "Number of permutations", 0, TRUE),
         pseudo_count_lfc = atop_scalar(pseudo_count_lfc, "LFC pseudo-count", 0),
-        min_sgrna_threshold = atop_scalar(min_sgrna_threshold, "Minimum sgRNA count per gene", 1, TRUE),
+        min_sgrna_threshold = atop_scalar(min_sgrna_threshold, "Minimum sgRNA count per gene", 0, TRUE),
         user_engine_choice = if (identical(user_engine_choice, "r_parallel")) "r_parallel" else "cpp",
         skip_normalization = skip_normalization, diff_score_col1 = diff_score_col1, diff_score_col2 = diff_score_col2,
         initial_progress_value_abs = atop_scalar(initial_progress_value_abs, "Initial progress value", 0)

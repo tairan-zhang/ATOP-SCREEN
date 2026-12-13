@@ -1,16 +1,21 @@
 # ATOP-SCREEN
 
-ATOP-SCREEN analyzes CRISPR screen count matrices on your Mac. It ranks genes for enrichment and depletion using Adaptive Top-N scoring and directional permutation tests. From a gene-level result, you can inspect individual sgRNA counts, compare MAGeCK RRA results, or explore pathways with GSEA.
+ATOP-SCREEN is a desktop application for CRISPR screen count matrices on macOS and Windows. It ranks genes for enrichment and depletion with Adaptive Top-N scoring and directional permutation tests. Open a gene result to inspect individual sgRNA counts, compare MAGeCK RRA results or explore pathways with GSEA.
 
-**[Download ATOP-SCREEN for Mac (Apple silicon, DMG)](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.5/ATOP-SCREEN-0.1.5-macos-arm64.dmg)** · [Installation and first analysis](docs/INSTALL.md) · [中文安装指南](docs/INSTALL.zh-CN.md)
+[Installation guide](docs/INSTALL.md) · [中文安装指南](docs/INSTALL.zh-CN.md) · [Releases](https://github.com/tairan-zhang/ATOP-SCREEN/releases)
 
-## Install and open on Mac
+## Choose your platform
 
-1. Use an **Apple silicon Mac with macOS 14 or later**. Download the DMG above, open it, and drag **ATOP SCREEN** to **Applications**. Eject the disk image.
-2. Open **Finder → Applications → ATOP SCREEN**. R, the required packages, Python and MAGeCK are included. No terminal setup or separate runtime installation is needed.
-3. If macOS cannot verify the developer, dismiss the alert. This build is ad hoc signed and has not been notarized by Apple. Only if you trust the download and have [verified the DMG](docs/INSTALL.md#first-launch), go to **System Settings → Privacy & Security → Security**, find **ATOP SCREEN** and choose **Open Anyway**. Confirm when prompted.
+| Platform | Installer | Build from the 0.1.6 source |
+|---|---|---|
+| macOS 14 or later on Apple silicon | [Download the published v0.1.5 DMG](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.5/ATOP-SCREEN-0.1.5-macos-arm64.dmg) · [First launch](docs/INSTALL.md#first-launch) | [macOS build guide](docs/DEVELOPMENT.md#macos) |
+| Windows 11 x64 | [English setup guide](docs/INSTALL.md#windows-11-x64) for the Windows candidate | [Windows build guide](docs/WINDOWS-BUILD.md) |
 
-If macOS reports damage or malware, stop. See [First launch](docs/INSTALL.md#first-launch) or [中文首次打开说明](docs/INSTALL.zh-CN.md#首次打开).
+The source on `main` is version **0.1.6**. The published Mac download above is version **0.1.5**. The Windows installer is a local candidate without a public release asset. Both desktop builds bundle the analysis runtime. Users of a complete installer do not need to install R or Python separately.
+
+## Workspace
+
+Choose the project in the sidebar to switch projects. Drag panel or column dividers to set their width, or double-click a divider to return to automatic sizing. On narrow windows the sidebar collapses and the inspector can float above the table. Press **Esc** to close it. Use **Rows per page** below the table to choose a page size.
 
 ## Analyze a screen
 
@@ -23,7 +28,11 @@ Try the [small example count matrix](packaging/container/example-counts.tsv) wit
 
 ## Reproducing an analysis
 
-ATOP-SCREEN **0.1.5** includes R **4.6.1**, Bioconductor **3.23** and MAGeCK **0.5.9.5**. Saved analysis settings record the ATOP-SCREEN version, sample mapping, guide filters, Top-N rule, permutation count, seed, permutation engine and input checksum. Keep these settings with the count matrix to reproduce a run. See the [R lockfile](renv.lock), [runtime manifest](packaging/runtime-manifest.json) and [developer build instructions](docs/DEVELOPMENT.md).
+Version **0.1.6** defaults to 100,000 permutations for gene tests and fixed-count pathway enrichment. The minimum guide count defaults to zero. Genes need at least one retained guide.
+
+ATOP-SCREEN includes R **4.6.1**, Bioconductor **3.23** and MAGeCK **0.5.9.5**. Saved analysis settings record the ATOP-SCREEN version, sample mapping, guide filters, Top-N rule, permutation count, seed, permutation engine and input checksum. Keep these settings with the count matrix to reproduce a run. See the [R lockfile](renv.lock), [macOS runtime manifest](packaging/runtime-manifest.json) and [developer build instructions](docs/DEVELOPMENT.md).
+
+[Software citations](docs/CITATIONS.md) · [分析设置与复现](docs/REPRODUCIBILITY.zh-CN.md)
 
 ## Source
 

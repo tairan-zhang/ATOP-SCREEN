@@ -17,7 +17,7 @@ function fitWindow(saved, screen) {
 // Electron reports both window bounds and work areas in logical pixels.
 // Only constrain a move when the destination work area has actually changed.
 function observeDisplays(window, screen) {
-  const signature = ({ id, workArea: { x, y, width, height } }) => [id, x, y, width, height].join("/");
+  const signature = ({ id, scaleFactor, workArea: { x, y, width, height } }) => [id, scaleFactor, x, y, width, height].join("/");
   let previous = signature(screen.getDisplayMatching(window.getBounds()));
   let pending;
   function reconcile() {
@@ -36,7 +36,7 @@ function observeDisplays(window, screen) {
     pending = setTimeout(reconcile, 180);
   }
   const displayEvents = ["display-added", "display-removed", "display-metrics-changed"];
-  const windowEvents = ["moved", "leave-full-screen", "unmaximize", "restore"];
+  const windowEvents = ["move", "moved", "leave-full-screen", "unmaximize", "restore"];
   for (const event of displayEvents) screen.on(event, schedule);
   for (const event of windowEvents) window.on(event, schedule);
   window.once("closed", () => {
