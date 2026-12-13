@@ -57,6 +57,8 @@
       "rankPositiveLabel": "Top-ranked genes (positively correlated)",
       "rankNegativeLabel": "Bottom-ranked genes (negatively correlated)",
       "pairedCountScale": "linear",
+      "showSgrnaNumbers": false,
+      "pairedDashDirection": "none",
       "condition1Column": null,
       "condition2Column": null
     },

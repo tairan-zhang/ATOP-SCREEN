@@ -50,6 +50,8 @@ resolve_visualization_parameters <- function(value = NULL) {
     params$pathwayWrapWidth <- max(8L, as.integer(scalar("pathwayWrapWidth")))
     params$gseaTermWidth <- max(8L, as.integer(scalar("gseaTermWidth")))
     params$subplotType <- max(1L, min(3L, as.integer(scalar("subplotType"))))
+    params$showSgrnaNumbers <- isTRUE(params$showSgrnaNumbers)
+    params$pairedDashDirection <- match.arg(scalar("pairedDashDirection"), c("none", "increase", "decrease"))
     params$showNes <- isTRUE(params$showNes)
     params$showPvalue <- isTRUE(params$showPvalue)
     params$pvalueType <- if (identical(as.character(scalar("pvalueType")), "pvalue")) "pvalue" else defaults$pvalueType
@@ -280,6 +282,8 @@ create_sgrna_plot <- function(params, title, screen) {
         color_condition_2 = params$condition2Color,
         connecting_line_color = params$connectingLineColor,
         count_scale = params$pairedCountScale,
+        show_numbers = params$showSgrnaNumbers,
+        dash_direction = params$pairedDashDirection,
         plot_title = title,
         font_family = "Helvetica",
         base_font_size = params$fontSizePt

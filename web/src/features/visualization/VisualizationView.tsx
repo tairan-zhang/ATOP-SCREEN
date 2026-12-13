@@ -138,8 +138,14 @@ export function VisualizationView({
         {isSgrna && !precomputed ? <>
           <SearchableSelectField disabled={!analysis} label="Target gene" onChange={value => updateField("targetGene", value)} options={geneOptions} placeholder="Select a gene" value={targetGene} />
           <SelectField disabled={!analysis} label="First group" onChange={value => updateField("condition1Column", value)} options={countColumns} placeholder="Select a count column" value={condition1Column} />
-          <SelectField label="Count axis" value={parametersForPlot.pairedCountScale} options={["linear", "log10p1"]} optionLabels={{ linear: "Linear", log10p1: "Log10(count + 1)" }} onChange={value => updateField("pairedCountScale", value)} />
           <SelectField disabled={!analysis} label="Second group" onChange={value => updateField("condition2Column", value)} options={countColumns} placeholder="Select a different count column" value={condition2Column} />
+          <SelectField label="Count axis" value={parametersForPlot.pairedCountScale} options={["linear", "log10p1"]} optionLabels={{ linear: "Linear", log10p1: "Log10(count + 1)" }} onChange={value => updateField("pairedCountScale", value)} />
+          <CheckboxField label="Show sgRNA numbers" checked={parametersForPlot.showSgrnaNumbers}
+            onChange={value => updateField("showSgrnaNumbers", value)} />
+          <SelectField label="Dashed lines" value={parametersForPlot.pairedDashDirection}
+            options={["none", "increase", "decrease"]}
+            optionLabels={{ none: "None", increase: "Increases (second > first)", decrease: "Decreases (second < first)" }}
+            onChange={value => updateField("pairedDashDirection", value)} />
         </> : null}
         {plotType === "gene_volcano" ? <>
           <SelectField label="Volcano significance" value={parametersForPlot.volcanoStatistic} options={["bh", "nominal"]} optionLabels={{ bh: "BH-adjusted P (within direction)", nominal: "Nominal P" }} onChange={value => updateField("volcanoStatistic", value)} />
