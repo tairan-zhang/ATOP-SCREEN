@@ -7,7 +7,7 @@ The repository contains the 0.1.6 source. Check the version of the installer bef
 ## macOS
 
 1. In **Apple menu → About This Mac**, check the chip and macOS version. The installer requires Apple silicon (M-series) and macOS 14 or later.
-2. [Download the macOS disk image](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.5/ATOP-SCREEN-0.1.5-macos-arm64.dmg).
+2. [Download the macOS disk image](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg).
 3. Double-click the DMG and drag **ATOP SCREEN** onto **Applications** in the same window.
 4. Eject the disk image. In Finder, open **Applications → ATOP SCREEN**.
 
@@ -15,13 +15,13 @@ The app includes the R runtime, C++ permutation engine, pathway-analysis package
 
 ### First launch
 
-The public **v0.1.5** DMG is ad hoc signed and has not been notarized by Apple. Only open it if you trust the source. Download the DMG and [matching SHA-256 file](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.5/ATOP-SCREEN-0.1.5-macos-arm64.dmg.sha256) from the [same release](https://github.com/tairan-zhang/ATOP-SCREEN/releases/tag/v0.1.5). To check the DMG saved in Downloads, run this optional command in Terminal.
+The public **v0.1.6** DMG is ad hoc signed and has not been notarized by Apple. Only open it if you trust the source. Download the DMG and [matching SHA-256 file](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg.sha256) from the [same release](https://github.com/tairan-zhang/ATOP-SCREEN/releases/tag/v0.1.6). To check the DMG saved in Downloads, run this optional command in Terminal.
 
 ```sh
-shasum -a 256 "$HOME/Downloads/ATOP-SCREEN-0.1.5-macos-arm64.dmg"
+shasum -a 256 "$HOME/Downloads/ATOP-SCREEN-0.1.6-macos-arm64.dmg"
 ```
 
-Compare the first 64 characters with the checksum file. For this release the expected SHA-256 is `39f35eedb183e0c24c4914850413192abf92543688331b50cc7d92ee04d70553`. A match confirms file integrity. It does not establish that the app is safe.
+Compare the first 64 characters with the checksum file. For this release the expected SHA-256 is `562b8ecc78cd5d77c2affe72bc3b7ae70ba26c2583ea7d2eb9487ab572c23137`. A match confirms file integrity. It does not establish that the app is safe.
 
 1. Try opening the copy in Applications once. If macOS cannot verify the developer, dismiss that alert.
 2. If you trust the verified copy, open **Apple menu → System Settings → Privacy & Security**. Scroll to **Security**, find the notice for **ATOP SCREEN**, then click **Open Anyway**.
@@ -46,7 +46,7 @@ For new analyses, the minimum guide count defaults to zero. A gene still needs a
 
 ## Run the example
 
-1. [Save the example count table](https://raw.githubusercontent.com/tairan-zhang/ATOP-SCREEN/v0.1.5/packaging/container/example-counts.tsv) as `example-counts.tsv`.
+1. [Save the example count table](https://raw.githubusercontent.com/tairan-zhang/ATOP-SCREEN/v0.1.6/packaging/container/example-counts.tsv) as `example-counts.tsv`.
 2. Choose a project folder and select **Create Project**. In **Screen analysis → Analyze Counts**, click **Choose data file** and select the saved table. Map the sgRNA identifier to `guide` and the gene identifier to `gene`.
 3. Choose **Shared baseline** under **LFC comparison**. Select `E1`, `E2`, `E3` under **Endpoint / treatment counts** and `T0` under **Baseline / control counts**.
 4. Select **Run MAGeCK RRA** if you want its results alongside ATOP, then choose **Start analysis**.

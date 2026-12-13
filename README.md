@@ -8,10 +8,10 @@ ATOP-SCREEN is a desktop application for CRISPR screen count matrices on macOS a
 
 | Platform | Installer | Build from the 0.1.6 source |
 |---|---|---|
-| macOS 14 or later on Apple silicon | [Download the published v0.1.5 DMG](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.5/ATOP-SCREEN-0.1.5-macos-arm64.dmg) · [First launch](docs/INSTALL.md#first-launch) | [macOS build guide](docs/DEVELOPMENT.md#macos) |
+| macOS 14 or later on Apple silicon | [Download v0.1.6 for Mac (DMG)](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg) · [SHA-256](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg.sha256) · [First launch](docs/INSTALL.md#first-launch) | [macOS build guide](docs/DEVELOPMENT.md#macos) |
 | Windows 11 x64 | [English setup guide](docs/INSTALL.md#windows-11-x64) for the Windows candidate | [Windows build guide](docs/WINDOWS-BUILD.md) |
 
-The source on `main` is version **0.1.6**. The published Mac download above is version **0.1.5**. The Windows installer is a local candidate without a public release asset. Both desktop builds bundle the analysis runtime. Users of a complete installer do not need to install R or Python separately.
+The [v0.1.6 release](https://github.com/tairan-zhang/ATOP-SCREEN/releases/tag/v0.1.6) includes the Mac installer and its checksum. For the matching source, use the [v0.1.6 tag](https://github.com/tairan-zhang/ATOP-SCREEN/tree/v0.1.6). The Windows installer is a local candidate without a public release asset. Both desktop builds bundle the analysis runtime. Users of a complete installer do not need to install R or Python separately.
 
 ## Workspace
 
