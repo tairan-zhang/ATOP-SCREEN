@@ -40,7 +40,6 @@
 .product-surface { overflow: clip; }
 @media (prefers-reduced-motion: no-preference) {
   .parameter-pane {
-    --pane-size: clamp(300px, var(--parameter-width), 100% - 320px);
     margin-inline-end: calc(-1 * var(--pane-size) * var(--inspector-away));
     transition: --inspector-away var(--pane-in), display 200ms allow-discrete;
   }
@@ -51,11 +50,9 @@
   @starting-style {
     .parameter-pane:not([hidden]) { --inspector-away: 1; }
   }
-  @container (width < 620px) {
-    .parameter-pane {
-      margin-inline-end: 0;
-      flex-basis: calc(48% * (1 - var(--inspector-away)));
-    }
+  .parameter-pane[data-floating] {
+    margin-inline-end: 0;
+    translate: calc(100% * var(--inspector-away)) 0;
   }
 }
 

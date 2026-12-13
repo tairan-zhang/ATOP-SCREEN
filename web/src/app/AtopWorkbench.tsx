@@ -8,7 +8,8 @@ import type { AnalysisProgress, Artifact, FileInspection, GseaResult, GseaRunSet
 import { desktopApi } from "../services/desktop-api";
 import { checkpointForAnalysisRequest, createAnalysisOperation, type RunAnalysisOperation, type ScopedAnalysisRequest } from "../domain/analysis-operation";
 import { plotSectionForType, type PlotSection } from "../domain/analysis-settings";
-import { defaultProject, readStorage, storageKeys, writeStorage } from "../domain/storage";
+import { useResponsivePanels } from "./use-responsive-panels";
+import { defaultProject, storageKeys } from "../domain/storage";
 import { createRevisionGuard } from "../domain/revision-guard";
 import { preferredTheme, observeTheme, applyMacAppearance } from "./appearance";
 import { ArtifactPanel } from "../components/ArtifactPanel";
@@ -50,9 +51,6 @@ export function AtopWorkbench() {
   const [page, setPage] = useState<WorkbenchPage>({ view: "analysis", plotSection: "gene", artifactOpen: false });
   const { view, plotSection, artifactOpen } = page;
   const [theme, setTheme] = useState(preferredTheme);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
-    readStorage(storageKeys.sidebarHidden, window.innerWidth < 1040) === true);
-  useEffect(() => writeStorage(storageKeys.sidebarHidden, sidebarCollapsed), [sidebarCollapsed]);
   const [workspace, setWorkspace] = useState(() => emptyProjectWorkspace(defaultProject));
   const { project, checkpoints, history, screenPath, screenConfig, activeAnalysisId, activeGseaId,
     inspection, analysis, gsea, gseaRun, figures } = workspace;
@@ -485,14 +483,15 @@ export function AtopWorkbench() {
     lastOperationMessage.current = message;
     setProgress(message);
   };
-  const [inspectorHidden, setInspectorHidden] = useState(false);
+  const { sidebarCollapsed, changeSidebar, inspectorHidden, changeInspector, resetInspector, floating } =
+    useResponsivePanels(view === "analysis" || view === "gseaResults");
   const importing = view === "analysis" && !draft.inspection;
   const inspectorScrollPending = useRef(false);
   useLayoutEffect(() => {
     document.getElementById("workspace-content")?.scrollTo(0, 0);
     inspectorScrollPending.current = true;
-    setInspectorHidden(false);
-  }, [view, plotSection, project.id, activeAnalysisId, activeGseaId, importing]);
+    resetInspector();
+  }, [view, plotSection, project.id, activeAnalysisId, activeGseaId, importing, resetInspector]);
   // A hidden pane has no scroll box. Reset it after reveal, but keep the
   // scroll position when the same inspector is toggled off and back on.
   useLayoutEffect(() => {
@@ -528,8 +527,8 @@ export function AtopWorkbench() {
     if (document.activeElement?.closest("#parameter-pane")) {
       focusWorkspaceControl("parameter-pane");
     }
-    setInspectorHidden(hidden => !hidden);
-  }, []);
+    changeInspector(inspectorHidden);
+  }, [changeInspector, inspectorHidden]);
   const previewFigure = view === "visualize" ? sectionFigure : workspaceFigure(figures);
   const previewAvailable = view === "visualize" || (!importing && view !== "home" && view !== "settings" && Boolean(previewFigure?.artifact));
   const contentRef = useContentChange<HTMLDivElement>(JSON.stringify([
@@ -540,8 +539,8 @@ export function AtopWorkbench() {
     if (document.activeElement?.closest(".workspace-sidebar")) {
       focusWorkspaceControl("workspace-project-sidebar");
     }
-    setSidebarCollapsed(hidden => !hidden);
-  }, []);
+    changeSidebar(sidebarCollapsed);
+  }, [changeSidebar, sidebarCollapsed]);
   const togglePreview = useCallback(() => {
     if (previewAvailable) setPage(current => ({ ...current, artifactOpen: !current.artifactOpen }));
   }, [previewAvailable]);
@@ -569,7 +568,10 @@ export function AtopWorkbench() {
       if (!menuEnabled || document.querySelector("dialog[open]")) return;
       const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
       switch (command) {
-        case "find": document.querySelector<HTMLButtonElement>(".find-rows")?.click(); return;
+        case "find":
+          if (floating && hasInspector && !inspectorHidden) changeInspector(false);
+          document.querySelector<HTMLButtonElement>(".find-rows")?.click();
+          return;
         case "new": if (canStart) startNewAnalysis(); return;
         case "sidebar": return toggleSidebar();
         case "inspector": if (hasInspector) toggleInspector(); return;
@@ -581,7 +583,7 @@ export function AtopWorkbench() {
       navigate(command);
     });
   }, [view, resultTab, draft.inspection, menuEnabled, noProject, needsProject, project.name, project.workspacePath, canStart, startNewAnalysis, theme, sidebarCollapsed, artifactOpen, previewAvailable, analysis, gsea, navigate,
-    toggleSidebar, togglePreview, showChooser, showLibrary, hasInspector, inspectorHidden, toggleInspector]);
+    toggleSidebar, togglePreview, showChooser, showLibrary, hasInspector, inspectorHidden, toggleInspector, floating, changeInspector]);
   let content;
   if (needsProject) {
     content = <ProjectWelcome onChoose={showChooser} onLibrary={trigger => void showLibrary(trigger)}/>;
@@ -608,7 +610,7 @@ export function AtopWorkbench() {
   }
 
   return <SidebarProvider className="product-shell" breakpoint={0} shortcut={desktopApi.platform() === "darwin" ? false : "b"}
-    open={!sidebarCollapsed} onOpenChange={open => setSidebarCollapsed(!open)}>
+    open={!sidebarCollapsed} onOpenChange={changeSidebar}>
       <div className="workspace-backdrop" data-glisse-backdrop="" aria-hidden="true"/>
       {!noProject && <Sidebar open={!sidebarCollapsed} project={project} activeAnalysisId={activeAnalysisId} activeGseaId={activeGseaId} analysis={analysis} gsea={gsea} view={view} plotSection={plotSection}
         onNavigate={navigate} onOpenLibrary={trigger => void showLibrary(trigger)}
@@ -623,10 +625,13 @@ export function AtopWorkbench() {
           inspectorOpen={!inspectorHidden} onToggleInspector={hasInspector ? toggleInspector : undefined}
           onToggleSidebar={toggleSidebar} onTogglePreview={previewAvailable ? togglePreview : undefined} />}
         <div className="product-surface">
-          <div className="workspace-main" inert={Boolean(openingProjectId)}>
+          <div className="workspace-main" inert={Boolean(openingProjectId)}
+            onFocusCapture={() => {
+              if (floating && hasInspector && !inspectorHidden) changeInspector(false);
+            }}>
             <div ref={contentRef} id="workspace-content" className="result-canvas" tabIndex={-1} role="region" aria-label={artifactOpen && previewAvailable ? "Figure" : pageTitle}>{content}</div>
           </div>
-          {hasInspector && <ParameterPane hidden={inspectorHidden} inert={Boolean(openingProjectId)}>{parameters}</ParameterPane>}
+          {hasInspector && <ParameterPane floating={floating} onDismiss={toggleInspector} hidden={inspectorHidden} inert={Boolean(openingProjectId)}>{parameters}</ParameterPane>}
         </div>
         {view !== "settings" && progress && progress !== "Choose a project folder to begin" && progress !== "Project opened." &&
           <footer role="status" className="screen-status" title={progress}>{progress}</footer>}

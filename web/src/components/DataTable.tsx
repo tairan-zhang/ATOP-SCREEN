@@ -130,7 +130,11 @@ export function DataTable({
     return Array.from(keys, (key) => {
       const numeric = typeof sample.find((row) => row[key] != null)?.[key] === "number";
       const length = Math.max(key.length + 2, ...sample.map((row) => formatValue(row[key]).length));
-      return { key, numeric, width: clamp(length * 8 + 24, 88, 360) };
+      const minimum = numeric ? 42 : 64;
+      const width = numeric
+        ? clamp(Math.max(key.length * 8 + 30, Math.ceil(length * 7.5) + 16), minimum, 360)
+        : clamp(length * 8 + 24, 88, 360);
+      return { key, numeric, minimum, width };
     });
   }, [source]);
   const [widths, setWidths] = useState(new Map<string, number>());
@@ -249,7 +253,7 @@ export function DataTable({
     ) : null;
   const sizes = columns.map(({ key, width }) => widths.get(key) ?? width);
   const resize = (key: string, width: number) =>
-    setWidths((current) => new Map(current).set(key, clamp(width, 64, 1600)));
+    setWidths((current) => new Map(current).set(key, clamp(width, columns.find(column => column.key === key)?.minimum ?? 64, 1600)));
   return (
     <>
       <div
@@ -336,7 +340,7 @@ export function DataTable({
                       aria-label={"Resize " + key}
                       aria-orientation="vertical"
                       aria-valuenow={sizes[i]}
-                      aria-valuemin={64}
+                      aria-valuemin={columns[i].minimum}
                       aria-valuemax={1600}
                       title="Drag to resize. Double-click or press Return to reset."
                       onDoubleClick={() => resize(key, width)}
