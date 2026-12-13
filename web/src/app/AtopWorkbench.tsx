@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContentChange } from "./use-content-change";
 import { SidebarInset, SidebarProvider } from "../../vendor/glisse/sidebar";
 import { ParameterPane } from "../components/ParameterPane";
 import { DataTable, FindRowsButton } from "../components/DataTable";
@@ -93,6 +94,17 @@ export function AtopWorkbench() {
   const [saveProjectResult] = useState(() => createProjectResultSaver(setProgress, catalog.refreshAfterChange));
   const [{ showChooser, showLibrary, dismiss }] = useState(() =>
     createProjectModalActions(refreshProjects, setProjectModal, setOpenError));
+  // Keep the native modal focus boundary intact until Glisse has played its
+  // reverse spring. A cancelled system folder picker has no dialog to await.
+  const sheetRef = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    if (!projectModal?.closing) return;
+    const finish = () => setProjectModal(current => current === projectModal ? null : current);
+    const dialog = sheetRef.current;
+    if (!dialog?.open) return finish();
+    dialog.addEventListener("close", finish, { once: true });
+    return () => dialog.removeEventListener("close", finish);
+  }, [projectModal]);
   const modalTrigger = projectModal?.trigger;
   useEffect(() => {
     if (!projectModal) setOpenError("");
@@ -520,6 +532,10 @@ export function AtopWorkbench() {
   }, []);
   const previewFigure = view === "visualize" ? sectionFigure : workspaceFigure(figures);
   const previewAvailable = view === "visualize" || (!importing && view !== "home" && view !== "settings" && Boolean(previewFigure?.artifact));
+  const contentRef = useContentChange<HTMLDivElement>(JSON.stringify([
+    project.id, view, plotSection, resultTab, ncsChart, activeAnalysisId, activeGseaId,
+    importing, artifactOpen && previewAvailable,
+  ]));
   const toggleSidebar = useCallback(() => {
     if (document.activeElement?.closest(".workspace-sidebar")) {
       focusWorkspaceControl("workspace-project-sidebar");
@@ -598,7 +614,7 @@ export function AtopWorkbench() {
         onNavigate={navigate} onOpenLibrary={trigger => void showLibrary(trigger)}
         onOpenAnalysis={analysisId => void openSavedProject(project.id, false, {analysisId}, "results")}
         onOpenGsea={(analysisId,gseaId) => void openSavedProject(project.id, false, {analysisId,gseaId}, "gseaResults")}/>}
-      <SidebarInset className="workspace-frame">
+      <SidebarInset className="workspace-frame" data-sidebar-hidden={sidebarCollapsed || undefined}>
         {nativeToolbar ? <h1 className="sr-only">{pageTitle}</h1> : noProject ? <header className="welcome-toolbar">
           {needsProject ?
             <button type="button" title="Settings…" aria-label="Settings" onClick={() => navigate("settings")}><Icon name="settings" size={18}/></button> :
@@ -608,15 +624,15 @@ export function AtopWorkbench() {
           onToggleSidebar={toggleSidebar} onTogglePreview={previewAvailable ? togglePreview : undefined} />}
         <div className="product-surface">
           <div className="workspace-main" inert={Boolean(openingProjectId)}>
-            <div id="workspace-content" className="result-canvas" tabIndex={-1} role="region" aria-label={artifactOpen && previewAvailable ? "Figure" : pageTitle}>{content}</div>
+            <div ref={contentRef} id="workspace-content" className="result-canvas" tabIndex={-1} role="region" aria-label={artifactOpen && previewAvailable ? "Figure" : pageTitle}>{content}</div>
           </div>
           {hasInspector && <ParameterPane hidden={inspectorHidden} inert={Boolean(openingProjectId)}>{parameters}</ParameterPane>}
         </div>
         {view !== "settings" && progress && progress !== "Choose a project folder to begin" && progress !== "Project opened." &&
           <footer role="status" className="screen-status" title={progress}>{progress}</footer>}
       </SidebarInset>
-      {projectModal?.kind === "chooser" && <ProjectDialog onClose={() => dismiss("chooser")} onCreate={createProject}/>}
-      {projectModal?.kind === "library" && <ProjectLibrary openingId={openingProjectId} openError={openError} onClose={() => dismiss("library")} onChoose={() => showChooser(projectModal.trigger)}
+      {projectModal?.kind === "chooser" && <ProjectDialog sheetRef={sheetRef} closing={projectModal.closing} onClose={() => dismiss("chooser")} onCreate={createProject}/>}
+      {projectModal?.kind === "library" && <ProjectLibrary sheetRef={sheetRef} closing={projectModal.closing} openingId={openingProjectId} openError={openError} onClose={() => dismiss("library")} onChoose={() => showChooser(projectModal.trigger)}
         currentId={project.id} expansion={libraryExpansion} onClearError={() => setOpenError("")}
         onExpand={(key, expanded) => setLibraryExpansion(current => new Map(current).set(key, expanded))}
         onRemove={removeSavedProject} onOpen={(target, selected) => void openSavedProject(target.id, true, selected,

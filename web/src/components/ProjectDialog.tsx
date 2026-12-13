@@ -15,11 +15,13 @@ type ProjectDraft = {
 };
 
 type ProjectDialogProps = {
+  sheetRef: React.RefObject<HTMLDialogElement | null>;
+  closing?: boolean;
   onClose: () => void;
   onCreate: (draft: ProjectDraft) => Promise<void>;
 };
 
-export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
+export function ProjectDialog({ sheetRef, closing, onClose, onCreate }: ProjectDialogProps) {
   const [name, setName] = useState("");
   const [phase, setPhase] = useState<"idle" | "checking" | "creating">("idle");
   const [inspection, setInspection] = useState<ProjectFolderInspection | null>(null);
@@ -43,13 +45,13 @@ export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
   }, []);
 
   useEffect(() => {
-    if (phase !== "idle" || !inspection) return;
+    if (closing || phase !== "idle" || !inspection) return;
     if (inspection.existing) submitButton.current?.focus();
     else {
       nameInput.current?.focus();
       nameInput.current?.select();
     }
-  }, [inspection, phase]);
+  }, [inspection, phase, closing]);
 
   async function chooseFolder() {
     if (phase !== "idle") return;
@@ -97,7 +99,7 @@ export function ProjectDialog({ onClose, onCreate }: ProjectDialogProps) {
   if (!inspection && !error) return null;
 
   return (
-    <Modal open title={title} className={inspection ? "project-modal" : "project-modal project-modal--compact"}
+    <Modal ref={sheetRef} open={!closing} inert={closing} title={title} className={inspection ? "project-modal" : "project-modal project-modal--compact"}
       size="md" dismissible={canDismiss} closeButton={false}
       onOpenChange={next => {if (!next && canDismiss) onClose();}}
       footer={<>

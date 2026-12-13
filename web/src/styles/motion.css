@@ -1,0 +1,127 @@
+/* Animate visibility, never the user's preferred width or a window resize. */
+@property --sidebar-fraction {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@property --inspector-away {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.product-shell.lg-sidebar-wrapper,
+.product-shell > .lg-sidebar {
+  --pane-in: 200ms cubic-bezier(.22,.75,.28,1);
+  --pane-out: 155ms cubic-bezier(.3,0,.6,1);
+  --lg-sidebar-open: var(--pane-in);
+  --lg-sidebar-close: var(--pane-out);
+}
+.product-shell > .workspace-frame {
+  transition: --sidebar-fraction var(--pane-in);
+}
+.product-shell > .workspace-frame[data-sidebar-hidden] {
+  --sidebar-fraction: 0;
+  transition-duration: 155ms;
+  transition-timing-function: cubic-bezier(.3,0,.6,1);
+}
+/* Reserve the full width immediately when loading a project. Only toggles
+   change the fraction. Match the panel's translation even during reversals. */
+.product-shell.lg-sidebar-wrapper:has(> .lg-sidebar:not([data-mobile])) > .workspace-frame.lg-sidebar-inset {
+  border-inline-start-width: calc(var(--lg-sidebar-room) * var(--sidebar-fraction));
+}
+.product-shell > .lg-sidebar .workspace-sidebar.lg-sidebar-panel {
+  transition: translate var(--lg-sidebar-ease), visibility 0s;
+}
+.product-shell > .lg-sidebar[data-state=collapsed] .workspace-sidebar.lg-sidebar-panel {
+  transition-delay: 0s, 155ms;
+}
+
+.product-surface { overflow: clip; }
+@media (prefers-reduced-motion: no-preference) {
+  .parameter-pane {
+    --pane-size: clamp(300px, var(--parameter-width), 100% - 320px);
+    margin-inline-end: calc(-1 * var(--pane-size) * var(--inspector-away));
+    transition: --inspector-away var(--pane-in), display 200ms allow-discrete;
+  }
+  .parameter-pane[hidden] {
+    --inspector-away: 1;
+    transition: --inspector-away var(--pane-out), display 155ms allow-discrete;
+  }
+  @starting-style {
+    .parameter-pane:not([hidden]) { --inspector-away: 1; }
+  }
+  @container (width < 620px) {
+    .parameter-pane {
+      margin-inline-end: 0;
+      flex-basis: calc(48% * (1 - var(--inspector-away)));
+    }
+  }
+}
+
+.project-outline [aria-expanded=true] .outline-toggle svg { rotate: 90deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .outline-toggle svg { transition: rotate 145ms ease-out; }
+  .project-outline [role=treeitem]:not([aria-level="1"]) {
+    transition: opacity 130ms ease-out;
+    @starting-style { opacity: 0; }
+  }
+  .project-removal, .project-folder-metadata, .project-name-field {
+    transition: opacity 140ms ease-out;
+    @starting-style { opacity: .4; }
+  }
+  .theme-preview {
+    transition: outline-color 120ms ease-out, outline-offset 150ms ease-out,
+                outline-width 120ms ease-out, scale 120ms ease-out;
+  }
+  .theme-switcher label:has(input:active) .theme-preview {
+    scale: .96;
+    transition-duration: 65ms;
+  }
+  .project-list button, .project-switcher {
+    transition: color 100ms ease-out, background-color 100ms ease-out;
+  }
+  .project-list button:enabled:active, .project-switcher:enabled:active {
+    background-color: var(--workspace-selection);
+    transition-duration: 0s;
+  }
+}
+
+/* Search is kept mounted so reversing a dismissal keeps one focus target.
+   Neither sorting nor paging animates the rows of a virtualized table. */
+.row-filter[hidden] { display: none; }
+.sort-indicator { display: inline-block; margin-inline-start: .35em; }
+th[aria-sort=descending] .sort-indicator { rotate: 180deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .row-filter {
+    flex: none;
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    transition: height 150ms ease-out, padding-block 150ms ease-out,
+                opacity 110ms ease-out, display 150ms allow-discrete;
+  }
+  .row-filter[hidden] { height: 0; padding-block: 0; opacity: 0; }
+  @starting-style {
+    .row-filter:not([hidden]) { height: 0; padding-block: 0; opacity: 0; }
+  }
+  .sort-indicator {
+    transition: rotate 145ms ease-out, opacity 100ms ease-out;
+    @starting-style { opacity: 0; }
+  }
+  .page-navigation button, .find-rows, .row-filter button, .data-table-wrap th button {
+    transition: background-color 100ms ease-out, opacity 110ms ease-out;
+  }
+  :is(.page-navigation, .row-filter, .data-table-wrap th) button:enabled:active,
+  .find-rows:active {
+    background-color: var(--workspace-selection);
+    transition-duration: 0s;
+  }
+  .pair-actions { transition: opacity 100ms ease-out; }
+  .pair-sample:focus-within .pair-actions { transition-duration: 0s; }
+  [data-file-drop], .pair-sample { transition: background-color 110ms ease-out; }
+  .pair-sample[data-drop-target=true] { background-color: var(--workspace-selection); }
+  .image-preview, .export-confirmation, .screen-status, .preview-failure, .empty-table {
+    transition: opacity 140ms ease-out;
+    @starting-style { opacity: 0; }
+  }
+}

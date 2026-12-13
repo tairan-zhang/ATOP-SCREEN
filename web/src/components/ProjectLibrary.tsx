@@ -2,11 +2,14 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Project, ProjectSelection } from "@atop-screen/ipc-contracts";
 import { Button } from "../../vendor/glisse/button";
 import { Modal } from "../../vendor/glisse/modal";
+import { useContentChange } from "../app/use-content-change";
 import { projectOutline } from "../domain/project-outline";
 import { Icon } from "./Icon";
 import { ErrorBanner } from "./WorkspacePrimitives";
 
 type Props = {
+  sheetRef: React.RefObject<HTMLDialogElement | null>;
+  closing?: boolean;
   projects: Project[];
   currentId: string;
   openingId: string;
@@ -20,7 +23,7 @@ type Props = {
   onExpand: (key: string, open: boolean) => void;
 };
 
-export function ProjectLibrary({ projects, currentId, openingId, openError, onClearError, onChoose,
+export function ProjectLibrary({ sheetRef, closing, projects, currentId, openingId, openError, onClearError, onChoose,
   onClose, onRemove, onOpen, expansion, onExpand }: Props) {
   const rows = projectOutline(projects, expansion, currentId);
   const [selected, setSelected] = useState(() => JSON.stringify([currentId]));
@@ -29,6 +32,7 @@ export function ProjectLibrary({ projects, currentId, openingId, openError, onCl
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState("");
   const busy = removing || Boolean(openingId);
+  const detailRef = useContentChange<HTMLDivElement>(active?.key ?? "");
   const tree = useRef<HTMLDivElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -54,7 +58,7 @@ export function ProjectLibrary({ projects, currentId, openingId, openError, onCl
   }
 
   function open(row: typeof active) {
-    if (!row || busy || confirm) return;
+    if (!row || busy || confirm || closing) return;
     const { project, analysis, run } = row;
     if (analysis && run) onOpen(project, { analysisId: analysis.id, gseaId: run.id });
     else if (analysis) onOpen(project, { analysisId: analysis.id });
@@ -113,7 +117,7 @@ export function ProjectLibrary({ projects, currentId, openingId, openError, onCl
     ? [active.run && `ATOP ${active.analysis.runNumber || active.analysis.name}`, active.title, count != null && `${count.toLocaleString()} ${count === 1 ? "row" : "rows"}`].filter(Boolean).join(" · ")
     : active?.project.workspacePath;
 
-  return <Modal open title={confirm ? "Remove from List?" : "Manage Projects"} className="project-library-modal"
+  return <Modal ref={sheetRef} open={!closing} inert={closing} title={confirm ? "Remove from List?" : "Manage Projects"} className="project-library-modal"
     closeButton={false} dismissible={!busy}
     onOpenChange={next => { if (!next && !busy) confirm ? cancelRemoval() : onClose(); }}
     onKeyDownCapture={event => {
@@ -145,7 +149,7 @@ export function ProjectLibrary({ projects, currentId, openingId, openError, onCl
                     if (event.detail < 2) onExpand(row.key, !row.expanded);
                   }}
                   onDoubleClick={event => event.stopPropagation()}>
-                  {row.expanded !== undefined && <Icon name={row.expanded ? "chevronDown" : "chevronRight"} size={13}/>}
+                  {row.expanded !== undefined && <Icon name="chevronRight" size={13}/>}
                 </span>
                 <Icon name={row.run ? "bar" : row.analysis ? "flask" : "folder"} size={16}/>
                 <span className="outline-name">{row.title}</span>
@@ -153,7 +157,7 @@ export function ProjectLibrary({ projects, currentId, openingId, openError, onCl
               </div>;
             })}
           </div>
-          <div className="outline-detail" title={detail} role="status">{openingId ? "Opening…" : detail}</div>
+          <div ref={detailRef} className="outline-detail" title={detail} role="status">{openingId && !closing ? "Opening…" : detail}</div>
         </> : <div className="project-library__empty"><Icon name="folder" size={28}/><strong>No saved projects</strong></div>}
       </>}
     </section>

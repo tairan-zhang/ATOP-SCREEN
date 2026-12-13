@@ -19,7 +19,7 @@ export function ParameterPane({ children, inert, hidden }: { children: ReactNode
     const available = pane.current?.parentElement?.clientWidth ?? window.innerWidth;
     return { min: defaults.min, max: Math.max(defaults.min, Math.min(defaults.max, available - 320)) };
   }
-  return <aside id="parameter-pane" ref={pane} hidden={hidden} className="parameter-pane" aria-label="Parameters" inert={inert}
+  return <aside id="parameter-pane" ref={pane} hidden={hidden} className="parameter-pane" aria-label="Parameters" inert={hidden || inert}
     style={{ "--parameter-width": width + "px" } as CSSProperties}>
     <div className="parameter-scroll screen-page">{children}</div>
     <WorkspaceResizeHandle label="Resize parameters" controls="parameter-pane" target={() => pane.current}

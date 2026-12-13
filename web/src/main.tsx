@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { AtopWorkbench } from "./app/AtopWorkbench";
 import "../vendor/glisse/styles.css";
 import "./styles/workspace.css";
+import "./styles/motion.css";
 
 applyTheme(preferredTheme());
 const platform = navigator.platform.toLowerCase();

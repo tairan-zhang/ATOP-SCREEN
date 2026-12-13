@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { clamp, formatValue } from "../domain/format";
 import { readStorage, storageKeys, writeStorage } from "../domain/storage";
 import { Icon } from "./Icon";
+import { useContentChange } from "../app/use-content-change";
 
 type Row = Record<string, unknown>;
 type Sort = { key: string; direction: "ascending" | "descending" };
@@ -145,14 +146,14 @@ export function DataTable({
   );
   useLayoutEffect(() => {
     const open = () => {
-      setFinding(true);
-      search.current?.select();
+      if (finding) search.current?.select();
+      else setFinding(true);
     };
     document.addEventListener("atop-find", open);
     return () => document.removeEventListener("atop-find", open);
-  }, []);
+  }, [finding]);
   useLayoutEffect(() => {
-    if (finding) search.current?.focus();
+    if (finding) search.current?.select();
   }, [finding]);
   const close = () => {
     setFinding(false);
@@ -178,6 +179,7 @@ export function DataTable({
   const limit = pageSize || Math.max(total, 1);
   const pages = Math.max(1, Math.ceil(total / limit));
   const page = Math.min(requestedPage, pages);
+  const rangeRef = useContentChange<HTMLSpanElement>(`${pageSize}/${page}`);
   const offset = (page - 1) * limit;
   const count = Math.min(limit, total - offset);
   const virtual = count > 250;
@@ -250,33 +252,33 @@ export function DataTable({
     setWidths((current) => new Map(current).set(key, clamp(width, 64, 1600)));
   return (
     <>
-      {finding && (
-        <div
-          className="row-filter"
-          role="search"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              close();
-            }
-          }}
-        >
-          <input
-            type="search"
-            aria-label="Filter rows"
-            placeholder="Filter rows"
-            ref={search}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <span role="status">
-            {ordered.length.toLocaleString()} of {source.length.toLocaleString()}
-          </span>
-          <button type="button" onClick={close}>
-            Done
-          </button>
-        </div>
-      )}
+      <div
+        className="row-filter"
+        hidden={!finding}
+        inert={!finding}
+        role="search"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            close();
+          }
+        }}
+      >
+        <input
+          type="search"
+          aria-label="Filter rows"
+          placeholder="Filter rows"
+          ref={search}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <span role="status">
+          {ordered.length.toLocaleString()} of {source.length.toLocaleString()}
+        </span>
+        <button type="button" onClick={close}>
+          Done
+        </button>
+      </div>
       <div
         className="data-table-wrap"
         ref={scroll}
@@ -326,7 +328,7 @@ export function DataTable({
                       }
                     >
                       {key}
-                      {direction && <span aria-hidden="true">{direction === "ascending" ? " ↑" : " ↓"}</span>}
+                      {direction && <span aria-hidden="true" className="sort-indicator">↑</span>}
                     </button>
                     <span
                       role="separator"
@@ -406,7 +408,7 @@ export function DataTable({
             ))}
           </select>
         </label>
-        <span className="page-range" role="status" aria-atomic="true">
+        <span ref={rangeRef} className="page-range" role="status" aria-atomic="true">
           {total
             ? `${(offset + 1).toLocaleString()}–${(offset + count).toLocaleString()} of ${total.toLocaleString()}`
             : "0 rows"}

@@ -224,7 +224,7 @@ html[data-atop-resizing] * { user-select:none!important; cursor:col-resize!impor
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration:.01ms!important; animation-iteration-count:1!important;
-    transition-duration:0s!important; scroll-behavior:auto!important;
+    transition-duration:0s!important; transition-delay:0s!important; animation-delay:0s!important; scroll-behavior:auto!important;
   }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -472,9 +472,6 @@ html[data-atop-resizing] * { user-select:none!important; cursor:col-resize!impor
 .result-picker .field { display:flex; align-items:center; }
 .result-picker > svg, .canvas-heading > svg { color:var(--primary); }
 .result-stack > [data-slot=card] { padding:12px 0; }
-
-/* Reserve the sidebar before the first project is painted, including on restore. */
-.product-shell.lg-sidebar-wrapper > .workspace-frame { transition:none; }
 
 .desktop-macos[data-theme] {
   --primary:var(--mac-accent, #0067d5);

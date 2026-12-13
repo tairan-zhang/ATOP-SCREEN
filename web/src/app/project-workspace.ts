@@ -203,9 +203,10 @@ export function createProjectCatalog(read: () => Promise<Project[]>, publish: (p
   return { refresh, refreshAfterChange, removeCommitted };
 }
 
-export type ProjectModal =
+export type ProjectModal = { closing?: boolean } & (
   | { kind: "chooser"; trigger?: HTMLElement }
-  | { kind: "library"; trigger: HTMLElement };
+  | { kind: "library"; trigger: HTMLElement }
+);
 
 export function createProjectModalActions(
   refreshCatalog: () => Promise<Project[]>,
@@ -233,7 +234,7 @@ export function createProjectModalActions(
   }
 
   function dismiss(kind: ProjectModal["kind"]) {
-    update(current => current?.kind === kind ? null : current);
+    update(current => current?.kind === kind && !current.closing ? { ...current, closing: true } : current);
   }
 
   return { showChooser, showLibrary, dismiss };
