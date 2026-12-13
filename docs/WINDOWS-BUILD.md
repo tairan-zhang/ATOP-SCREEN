@@ -69,7 +69,7 @@ The Windows integration tests use Playwright 1.62.1 and Python openpyxl on the t
 ~~~powershell
 $exe = Join-Path $unpacked "ATOP SCREEN.exe"
 $qa = Join-Path $env:TEMP ("atop-qa-" + [guid]::NewGuid())
-python tests/windows-inputs.py "$qa\inputs"
+python -X utf8 tests/windows-inputs.py "$qa\inputs"
 node tests/windows-ui.cjs $exe "$qa\project" "$qa\inputs" full 1
 node tests/windows-ui.cjs $exe "$qa\project" "$qa\inputs" reopen 2
 foreach ($scale in 1, 1.25, 1.5) {

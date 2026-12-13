@@ -1,17 +1,17 @@
 # ATOP-SCREEN
 
-ATOP-SCREEN is a desktop application for CRISPR screen count matrices on macOS and Windows. It ranks genes for enrichment and depletion with Adaptive Top-N scoring and directional permutation tests. Open a gene result to inspect individual sgRNA counts, compare MAGeCK RRA results or explore pathways with GSEA.
+ATOP-SCREEN is a desktop app for CRISPR screen analysis and visualization. R, Python and the required packages are included.
 
 [Installation guide](docs/INSTALL.md) · [中文安装指南](docs/INSTALL.zh-CN.md) · [Releases](https://github.com/tairan-zhang/ATOP-SCREEN/releases)
 
-## Choose your platform
+## Download 0.1.6
 
-| Platform | Installer | Build from the 0.1.6 source |
+| Platform | Installer | Install |
 |---|---|---|
-| macOS 14 or later on Apple silicon | [Download v0.1.6 for Mac (DMG)](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg) · [SHA-256](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg.sha256) · [First launch](docs/INSTALL.md#first-launch) | [macOS build guide](docs/DEVELOPMENT.md#macos) |
-| Windows 11 x64 | [English setup guide](docs/INSTALL.md#windows-11-x64) for the Windows candidate | [Windows build guide](docs/WINDOWS-BUILD.md) |
+| Windows 11 x64 | [Windows EXE](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-windows-x64-setup.exe) · [SHA-256](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-windows-x64-setup.exe.sha256) | Choose **Only for me** → **Next** → **Install**. |
+| macOS 14+ · Apple silicon | [Mac DMG](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg) · [SHA-256](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg.sha256) | Drag **ATOP SCREEN** to **Applications**. |
 
-The [v0.1.6 release](https://github.com/tairan-zhang/ATOP-SCREEN/releases/tag/v0.1.6) includes the Mac installer and its checksum. For the matching source, use the [v0.1.6 tag](https://github.com/tairan-zhang/ATOP-SCREEN/tree/v0.1.6). The Windows installer is a local candidate without a public release asset. Both desktop builds bundle the analysis runtime. Users of a complete installer do not need to install R or Python separately.
+The Windows installer is unsigned. The Mac app is ad hoc signed and not notarized. See [first launch](docs/INSTALL.md#first-launch) for help.
 
 ## Workspace
 
@@ -35,6 +35,8 @@ ATOP-SCREEN includes R **4.6.1**, Bioconductor **3.23** and MAGeCK **0.5.9.5**. 
 [Software citations](docs/CITATIONS.md) · [分析设置与复现](docs/REPRODUCIBILITY.zh-CN.md)
 
 ## Source
+
+[Mac 0.1.6](https://github.com/tairan-zhang/ATOP-SCREEN/tree/v0.1.6) · [Windows 0.1.6](https://github.com/tairan-zhang/ATOP-SCREEN/tree/60e6e5ab0329f52fc5bfdad0b5fa0a3bb7e14070) · [Windows build guide](docs/WINDOWS-BUILD.md)
 
 [R/C++ analysis engine](packages/analysis-engine) · [Electron desktop process](electron) · [React interface](web/src)
 
