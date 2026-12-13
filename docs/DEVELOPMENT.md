@@ -1,10 +1,12 @@
 # Build ATOP-SCREEN from source
 
-Use Node.js 22.17 and npm 10.9.2. Choose the native build for your target system. See the [Windows x64 instructions](WINDOWS-BUILD.md) for the English NSIS installer. On either platform, run `npm run check:version`, `npm run typecheck` and `npm test` after `npm ci`.
+[Windows 11 x64](WINDOWS-BUILD.md) · [macOS 14+ (Apple silicon)](#macos) · [Prebuilt installers](INSTALL.md)
+
+Use Node.js 22.17 and npm 10.9.2. On either platform, run `npm run check:version`, `npm run typecheck` and `npm test` after `npm ci`.
 
 ## macOS
 
-The [macOS installer](INSTALL.md) bundles R, the C++ engine and MAGeCK. On an Apple silicon Mac with macOS 14 or later, install Node.js 22 with npm 10 and the Xcode Command Line Tools before building the desktop app.
+Install the Xcode Command Line Tools before building the Mac app.
 
 ```sh
 git clone --branch main https://github.com/tairan-zhang/ATOP-SCREEN.git

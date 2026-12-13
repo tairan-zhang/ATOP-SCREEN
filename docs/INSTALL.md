@@ -9,9 +9,9 @@ R, Python and the required packages are included.
 1. [Download the EXE](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-windows-x64-setup.exe) and open it.
 2. Choose **Only for me** → **Next** → **Install**. Open **ATOP SCREEN** from Start.
 
-## macOS
+## macOS 14+ (Apple silicon)
 
-1. On an Apple silicon Mac running macOS 14 or later, [open the DMG](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg).
+1. [Download and open the DMG](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg).
 2. Drag **ATOP SCREEN** to **Applications** and open it there.
 
 ## First launch

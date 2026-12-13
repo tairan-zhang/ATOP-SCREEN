@@ -1,15 +1,15 @@
 # ATOP-SCREEN
 
-ATOP-SCREEN is a desktop app for CRISPR screen analysis and visualization. R, Python and the required packages are included.
+Analyze and visualize CRISPR screens locally on **Windows 11 x64** or **macOS 14+ (Apple silicon)**. Both installers include R, Python and all required packages.
 
-[Installation guide](docs/INSTALL.md) · [中文安装指南](docs/INSTALL.zh-CN.md) · [Releases](https://github.com/tairan-zhang/ATOP-SCREEN/releases)
+[Installation guide](docs/INSTALL.md) · [中文安装指南](docs/INSTALL.zh-CN.md) · [Latest release](https://github.com/tairan-zhang/ATOP-SCREEN/releases/latest)
 
 ## Download 0.1.6
 
 | Platform | Installer | Install |
 |---|---|---|
 | Windows 11 x64 | [Windows EXE](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-windows-x64-setup.exe) · [SHA-256](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-windows-x64-setup.exe.sha256) | Choose **Only for me** → **Next** → **Install**. |
-| macOS 14+ · Apple silicon | [Mac DMG](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg) · [SHA-256](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg.sha256) | Drag **ATOP SCREEN** to **Applications**. |
+| macOS 14+ (Apple silicon) | [Mac DMG](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg) · [SHA-256](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg.sha256) | Drag **ATOP SCREEN** to **Applications**. |
 
 The Windows installer is unsigned. The Mac app is ad hoc signed and not notarized. See [first launch](docs/INSTALL.md#first-launch) for help.
 
@@ -36,7 +36,7 @@ ATOP-SCREEN includes R **4.6.1**, Bioconductor **3.23** and MAGeCK **0.5.9.5**. 
 
 ## Source
 
-[Mac 0.1.6](https://github.com/tairan-zhang/ATOP-SCREEN/tree/v0.1.6) · [Windows 0.1.6](https://github.com/tairan-zhang/ATOP-SCREEN/tree/60e6e5ab0329f52fc5bfdad0b5fa0a3bb7e14070) · [Windows build guide](docs/WINDOWS-BUILD.md)
+[macOS 0.1.6](https://github.com/tairan-zhang/ATOP-SCREEN/tree/v0.1.6) · [Windows 0.1.6](https://github.com/tairan-zhang/ATOP-SCREEN/tree/60e6e5ab0329f52fc5bfdad0b5fa0a3bb7e14070) · [Windows build guide](docs/WINDOWS-BUILD.md)
 
 [R/C++ analysis engine](packages/analysis-engine) · [Electron desktop process](electron) · [React interface](web/src)
 

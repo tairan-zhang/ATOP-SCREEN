@@ -9,9 +9,9 @@
 1. [下载并打开 EXE](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-windows-x64-setup.exe)。
 2. 选择 **Only for me** → **Next** → **Install**。安装后从开始菜单打开 **ATOP SCREEN**。
 
-## macOS
+## macOS 14 及以上（Apple 芯片）
 
-1. Apple 芯片 Mac 需 macOS 14 或更高版本。[下载并打开 DMG](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg)。
+1. [下载并打开 DMG](https://github.com/tairan-zhang/ATOP-SCREEN/releases/download/v0.1.6/ATOP-SCREEN-0.1.6-macos-arm64.dmg)。
 2. 将 **ATOP SCREEN** 拖入「应用程序」，从那里打开。
 
 ## 首次打开
