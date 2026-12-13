@@ -1,146 +1,179 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import type { Project, ProjectSelection } from "@atop-screen/ipc-contracts";
 import { Button } from "../../vendor/glisse/button";
 import { Modal } from "../../vendor/glisse/modal";
-import { useRef, useState } from "react";
-import type { Project } from "@atop-screen/ipc-contracts";
-import { runTitle, runDetail } from "../domain/run-labels";
+import { projectOutline } from "../domain/project-outline";
 import { Icon } from "./Icon";
 import { ErrorBanner } from "./WorkspacePrimitives";
 
-function formatDate(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
-}
-
-type Removal = { id: string; phase: "confirm" | "removing" } | { id: string; phase: "failed"; message: string };
-
-export function ProjectLibrary({ openingId, openError, onChoose, onClose, onRemove, onOpen, onOpenAnalysis, onOpenGsea, projects }: {
+type Props = {
+  projects: Project[];
+  currentId: string;
   openingId: string;
   openError: string;
-  onClose: () => void;
+  onClearError: () => void;
   onChoose: () => void;
+  onClose: () => void;
   onRemove: (project: Project) => Promise<void>;
-  onOpen: (project: Project) => void;
-  onOpenAnalysis: (project: Project, analysisId: string) => void;
-  onOpenGsea: (project: Project, analysisId: string, gseaId: string) => void;
-  projects: Project[];
-}) {
-  const [removal, setRemoval] = useState<Removal | null>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const returnFocus = useRef<HTMLButtonElement | null>(null);
-  const cancelRemoval = () => {
-    setRemoval(null);
-    requestAnimationFrame(() => returnFocus.current?.focus());
-  };
-  const removing = removal?.phase === "removing";
+  onOpen: (project: Project, selection?: ProjectSelection) => void;
+  expansion: ReadonlyMap<string, boolean>;
+  onExpand: (key: string, open: boolean) => void;
+};
+
+export function ProjectLibrary({ projects, currentId, openingId, openError, onClearError, onChoose,
+  onClose, onRemove, onOpen, expansion, onExpand }: Props) {
+  const rows = projectOutline(projects, expansion, currentId);
+  const [selected, setSelected] = useState(() => JSON.stringify([currentId]));
+  const active = rows.find(row => row.key === selected) ?? rows[0];
+  const [confirm, setConfirm] = useState<Project | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState("");
   const busy = removing || Boolean(openingId);
-  const [expandedProjectIds, setExpandedProjectIds] = useState<Set<string>>(() => new Set());
+  const tree = useRef<HTMLDivElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const chooseButton = useRef<HTMLButtonElement>(null);
 
-  async function removeProject(project: Project) {
-    if (removing || openingId) return;
-    setRemoval({ id: project.id, phase: "removing" });
-    try {
-      const index = projects.indexOf(project);
-      await onRemove(project);
-      requestAnimationFrame(() => {
-        const buttons = list.current?.querySelectorAll<HTMLButtonElement>(".project-library__actions > button:enabled");
-        const next = buttons?.[index] ?? buttons?.[index - 1] ?? list.current?.querySelector<HTMLButtonElement>(".project-library__empty button");
-        next?.focus();
-      });
-      setRemoval(null);
-    } catch (error) {
-      setRemoval({ id: project.id, phase: "failed", message: error instanceof Error ? error.message : String(error) });
-    }
-  }
-
-  function toggleProject(projectId: string) {
-    setExpandedProjectIds((current) => {
-      const next = new Set(current);
-      if (next.has(projectId)) next.delete(projectId);
-      else next.add(projectId);
-      return next;
+  function focusSelected() {
+    requestAnimationFrame(() => {
+      const target = tree.current?.querySelector<HTMLElement>('[aria-selected="true"]') ?? chooseButton.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "nearest" });
     });
   }
 
-  return (
-    <Modal open title="Manage Projects" className="project-library-modal" size="md"
-      dismissible={!busy} closeButton={!busy}
-      onKeyDownCapture={event => {
-        if (event.key === "Escape" && removal && !busy) {
-          event.preventDefault();
-          cancelRemoval();
-        }
-      }}
-      onOpenChange={next => { if (!next && !busy) onClose(); }}>
-      <section className="project-library">
+  useEffect(() => {
+    if (openError && !busy && !confirm) focusSelected();
+  }, [openError, busy, confirm]);
+
+  function select(key: string) {
+    if (busy) return;
+    setSelected(key);
+    onClearError();
+    focusSelected();
+  }
+
+  function open(row: typeof active) {
+    if (!row || busy || confirm) return;
+    const { project, analysis, run } = row;
+    if (analysis && run) onOpen(project, { analysisId: analysis.id, gseaId: run.id });
+    else if (analysis) onOpen(project, { analysisId: analysis.id });
+    else onOpen(project);
+  }
+
+  function navigate(event: KeyboardEvent) {
+    if (!active || busy || event.nativeEvent.isComposing || event.metaKey || event.altKey || event.ctrlKey) return;
+    const index = rows.indexOf(active);
+    switch (event.key) {
+      case "ArrowUp": select(rows[Math.max(0, index - 1)].key); break;
+      case "ArrowDown": select(rows[Math.min(rows.length - 1, index + 1)].key); break;
+      case "Home": select(rows[0].key); break;
+      case "End": select(rows[rows.length - 1].key); break;
+      case "ArrowRight":
+        if (active.expanded === false) onExpand(active.key, true);
+        else if (active.expanded) select(rows[index + 1].key);
+        break;
+      case "ArrowLeft":
+        if (active.expanded) onExpand(active.key, false);
+        else if (active.parent) select(active.parent);
+        break;
+      case "Enter": if (!event.repeat) open(active); break;
+      default: return;
+    }
+    event.preventDefault();
+  }
+
+  function cancelRemoval() {
+    setConfirm(null);
+    setRemoveError("");
+    requestAnimationFrame(() => removeButton.current?.focus());
+  }
+
+  async function remove() {
+    if (!confirm || busy) return;
+    const index = projects.findIndex(project => project.id === confirm.id);
+    const next = projects[index + 1] ?? projects[index - 1];
+    setRemoving(true);
+    setRemoveError("");
+    try {
+      await onRemove(confirm);
+      setSelected(JSON.stringify([next?.id]));
+      setConfirm(null);
+      focusSelected();
+    } catch (error) {
+      setRemoveError(error instanceof Error ? error.message : String(error));
+      requestAnimationFrame(() => cancelButton.current?.focus());
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  const count = active?.run ? active.run.pathwayRows : active?.analysis?.geneRows;
+  const detail = active?.analysis
+    ? [active.run && `ATOP ${active.analysis.runNumber || active.analysis.name}`, active.title, count != null && `${count.toLocaleString()} ${count === 1 ? "row" : "rows"}`].filter(Boolean).join(" · ")
+    : active?.project.workspacePath;
+
+  return <Modal open title={confirm ? "Remove from List?" : "Manage Projects"} className="project-library-modal"
+    closeButton={false} dismissible={!busy}
+    onOpenChange={next => { if (!next && !busy) confirm ? cancelRemoval() : onClose(); }}
+    onKeyDownCapture={event => {
+      if (event.key === "Escape" && confirm && !busy) {
+        event.preventDefault();
+        cancelRemoval();
+      }
+    }}>
+    <section className="project-library" aria-busy={busy}>
+      {confirm ? <div className="project-removal">
+        <p>Remove <strong>{confirm.name}</strong> from the project list?</p>
+        <p>The project folder and its files will stay on disk.</p>
+        {removeError && <ErrorBanner message={removeError}/>}
+      </div> : <>
         {openError && <ErrorBanner message={openError}/>}
-        {openingId && <p role="status">Opening project…</p>}
-        <div ref={list} className="project-library__list">
-          {projects.length ? projects.map((project) => {
-            const analyses = project.analyses ?? [];
-            const expanded = expandedProjectIds.has(project.id);
-            const removingProject = removal?.id === project.id ? removal : null;
-            const cannotOpen = busy || Boolean(removal);
-            const cannotRemove = busy || Boolean(removal && !removingProject);
-            return <section className={`project-library__group${expanded ? " is-expanded" : ""}`} key={project.id}>
-              <article className="project-library__row">
-                <span className="project-library__icon"><Icon name="folder" /></span>
-                <div className="project-library__main">
-                  <strong>{project.name}</strong>
-                  <small>{[project.inputFileName, formatDate(project.updatedAt)].filter(Boolean).join(" · ")}</small>
-                  <small className="project-library__path" title={project.workspacePath}>{project.workspacePath}</small>
-                  {analyses.length > 0 && <Button size="sm" icon={<Icon name={expanded ? "chevronDown" : "chevronRight"}/>}
-                    aria-controls={expanded ? `project-analyses-${project.id}` : undefined} aria-expanded={expanded}
-                    disabled={cannotOpen} aria-label={`${expanded ? "Hide" : "Show"} saved analyses for ${project.name}`} className="project-library__disclosure" onClick={() => toggleProject(project.id)}>
-                    {analyses.length} saved {analyses.length === 1 ? "analysis" : "analyses"}
-                  </Button>}
-                </div>
-                <div className="project-library__actions">
-                  <Button aria-label={`Open ${project.name}`} icon={<Icon name="folder"/>} disabled={cannotOpen} onClick={() => onOpen(project)}>{openingId === project.id ? "Opening…" : "Open"}</Button>
-                  <div className={removingProject ? "project-delete-confirm" : undefined}>
-                    {removingProject && <>
-                      <span role="status">Remove from the list? Files stay on disk.</span>
-                      <Button destructive disabled={cannotRemove} onClick={() => void removeProject(project)}>
-                        {removingProject.phase === "removing" ? "Removing…" : "Remove"}
-                      </Button>
-                    </>}
-                    <Button
-                      icon={removingProject ? undefined : <Icon name="remove"/>}
-                      title={removingProject ? undefined : "Remove from List…"}
-                      aria-label={removingProject ? "Cancel removal" : `Remove ${project.name} from the list`}
-                      className={removingProject ? undefined : "project-delete-button"}
-                      disabled={removingProject ? removing : cannotRemove}
-                      onClick={event => {
-                        if (removingProject) return cancelRemoval();
-                        returnFocus.current = event.currentTarget;
-                        setRemoval({ id: project.id, phase: "confirm" });
-                      }}
-                      type="button"
-                    >
-                      {removingProject ? "Cancel" : null}
-                    </Button>
-                  </div>
-                </div>
-              </article>
-              {removingProject?.phase === "failed" && <ErrorBanner message={removingProject.message}/>}
-              {expanded ? <div className="project-library__analyses" id={`project-analyses-${project.id}`}>
-                {analyses.length ? analyses.map((analysis) => <article className="project-library__analysis" key={analysis.id}>
-                  <div className="project-library__analysis-main"><span className="project-library__branch-icon"><Icon name="flask" size={15} /></span><div><strong>{runTitle(analysis)}</strong><small>{runDetail(analysis)}</small></div></div>
-                  <div className="project-library__analysis-actions"><Button size="sm" aria-label={`Open results for ${runTitle(analysis)}`} disabled={cannotOpen} onClick={() => onOpenAnalysis(project, analysis.id)}>Open Results</Button></div>
-                  {analysis.gseaRuns.length > 0 && <div className="project-library__gsea-runs">
-                    <div className="project-library__gsea-label">GSEA runs</div>
-                    {analysis.gseaRuns.map((run) => <Button size="sm" icon={<Icon name="bar"/>}
-                      aria-label={`Open ${runTitle(run)} for ${runTitle(analysis)}`} disabled={cannotOpen} key={run.id} onClick={() => onOpenGsea(project, analysis.id, run.id)}>
-                      <span>{runTitle(run)}<small>{runDetail(run)}</small></span>
-                    </Button>)}
-                  </div>}
-                </article>) : <div className="project-library__analyses-empty">No saved analyses.</div>}
-              </div> : null}
-            </section>;
-          }) : <div className="project-library__empty"><Icon name="folder" size={25} /><strong>No saved projects</strong>
-            <Button icon={<Icon name="folder"/>} onClick={onChoose}>Choose Project Folder…</Button></div>}
+        {active ? <>
+          <div className="project-outline" ref={tree} role="tree" aria-label="Projects and saved runs"
+            onKeyDown={navigate} inert={busy}>
+            {rows.map(row => {
+              const level = row.run ? 3 : row.analysis ? 2 : 1;
+              return <div key={row.key} role="treeitem" aria-level={level} aria-selected={row === active}
+                aria-expanded={row.expanded} tabIndex={row === active ? 0 : -1} title={row.title}
+                onClick={() => select(row.key)} onDoubleClick={() => open(row)}>
+                <span className="outline-toggle" aria-hidden="true"
+                  onClick={event => {
+                    if (row.expanded === undefined) return;
+                    event.stopPropagation();
+                    select(row.key);
+                    if (event.detail < 2) onExpand(row.key, !row.expanded);
+                  }}
+                  onDoubleClick={event => event.stopPropagation()}>
+                  {row.expanded !== undefined && <Icon name={row.expanded ? "chevronDown" : "chevronRight"} size={13}/>}
+                </span>
+                <Icon name={row.run ? "bar" : row.analysis ? "flask" : "folder"} size={16}/>
+                <span className="outline-name">{row.title}</span>
+                <span className="outline-date">{row.date}</span>
+              </div>;
+            })}
+          </div>
+          <div className="outline-detail" title={detail} role="status">{openingId ? "Opening…" : detail}</div>
+        </> : <div className="project-library__empty"><Icon name="folder" size={28}/><strong>No saved projects</strong></div>}
+      </>}
+    </section>
+    <Modal.Footer>
+      {confirm ? <>
+        <Button ref={cancelButton} disabled={busy} onClick={cancelRemoval}>Cancel</Button>
+        <Button destructive disabled={busy} onClick={() => void remove()}>{removing ? "Removing…" : "Remove from List"}</Button>
+      </> : <>
+        <div className="project-list-actions">
+          <Button ref={chooseButton} disabled={busy} variant={active ? undefined : "filled"} onClick={onChoose}>Choose Folder…</Button>
+          {active && !active.analysis && <Button ref={removeButton} disabled={busy}
+            onClick={() => {
+              onClearError();
+              setConfirm(active.project);
+              requestAnimationFrame(() => cancelButton.current?.focus());
+            }}>Remove from List…</Button>}
         </div>
-      </section>
-    </Modal>
-  );
+        <Button disabled={busy} onClick={onClose}>Cancel</Button>
+        {active && <Button variant="filled" disabled={busy} onClick={() => open(active)}>Open</Button>}
+      </>}
+    </Modal.Footer>
+  </Modal>;
 }

@@ -24,7 +24,6 @@ import { HomeView } from "../features/home/HomeView";
 import { ResultsView } from "../features/results/ResultsView";
 import { defaultNcsView, type NcsView } from "../features/results/ncs/spec";
 import { SettingsView } from "../features/settings/SettingsView";
-import { createRuntimeHealthCheck, type RuntimeHealth } from "../features/settings/runtime-health";
 import { VisualizationView } from "../features/visualization/VisualizationView";
 import { createPlotDraft, type PlotDraft } from "../features/visualization/plotForm";
 import { createProjectCatalog, createProjectModalActions, createProjectResultSaver, createWorkspaceSelection, emptyProjectWorkspace, figureSection, requireSavedResultSource, resolveSelectedWorkspace, restoreWorkspace, withComputedScreen, withWorkspaceFigure, workspaceFigure, type ActiveProjectWorkspace, type ProjectModal, type WorkspaceCheckpoints } from "./project-workspace";
@@ -78,16 +77,12 @@ export function AtopWorkbench() {
   const [selection] = useState(() => createWorkspaceSelection(setOpeningProjectId));
   const workspaceScope = selection.capture();
   const { isCurrent: isCurrentWorkspace, canInteract } = workspaceScope;
+  const [libraryExpansion, setLibraryExpansion] = useState(() => new Map<string, boolean>());
   const [projectModal, setProjectModal] = useState<ProjectModal | null>(null);
   const [resultTab, setResultTab] = useState("genes");
   const [ncsChart, setNcsChart] = useState<NcsView>(defaultNcsView);
   const [plotDrafts, setPlotDrafts] = useState<Partial<Record<PlotSection, PlotDraft>>>({});
   const plotDraft = plotDrafts[plotSection] ?? createPlotDraft(plotSection, sectionFigure?.visualization ?? null);
-  const [health, setHealth] = useState<RuntimeHealth>({ phase: "idle" });
-  const [refreshHealth] = useState(() => createRuntimeHealthCheck(
-    () => desktopApi.request({ command: "health" }),
-    setHealth,
-  ));
   const [progress, setProgress] = useState("");
   const lastOperationMessage = useRef("");
   const [catalog] = useState(() => createProjectCatalog(
@@ -97,7 +92,7 @@ export function AtopWorkbench() {
   const { refresh: refreshProjects } = catalog;
   const [saveProjectResult] = useState(() => createProjectResultSaver(setProgress, catalog.refreshAfterChange));
   const [{ showChooser, showLibrary, dismiss }] = useState(() =>
-    createProjectModalActions(refreshProjects, setProjectModal, setProgress));
+    createProjectModalActions(refreshProjects, setProjectModal, setOpenError));
   const modalTrigger = projectModal?.trigger;
   useEffect(() => {
     if (!projectModal) setOpenError("");
@@ -123,7 +118,6 @@ export function AtopWorkbench() {
       // Project state is read from the selected folder, never browser storage.
     }
   }, []);
-  useEffect(() => { void refreshHealth(); }, [refreshHealth]);
 
   useEffect(() => {
     let timer: number | null = null;
@@ -582,7 +576,7 @@ export function AtopWorkbench() {
   } else if (view === "home") {
     content = <HomeView project={project} onOpen={(analysisId, gseaId) => void openSavedProject(project.id, false, {analysisId, gseaId}, gseaId ? "gseaResults" : "results")} analysisReady={Boolean(analysis)} onNavigate={navigate}/>;
   } else if (view === "settings") {
-    content = <SettingsView health={health} onRefresh={() => void refreshHealth()} setTheme={setTheme} theme={theme}/>;
+    content = <SettingsView onManage={trigger => void showLibrary(trigger)} setTheme={setTheme} theme={theme}/>;
   } else if (view === "results") {
     content = <ResultsView analysis={analysis} tab={resultTab} chart={ncsChart} onTab={setResultTab} onChart={setNcsChart}/>;
   } else if (pathwayModule) {
@@ -618,14 +612,15 @@ export function AtopWorkbench() {
           </div>
           {hasInspector && <ParameterPane hidden={inspectorHidden} inert={Boolean(openingProjectId)}>{parameters}</ParameterPane>}
         </div>
-        {progress && progress !== "Choose a project folder to begin" && progress !== "Project opened." &&
+        {view !== "settings" && progress && progress !== "Choose a project folder to begin" && progress !== "Project opened." &&
           <footer role="status" className="screen-status" title={progress}>{progress}</footer>}
       </SidebarInset>
       {projectModal?.kind === "chooser" && <ProjectDialog onClose={() => dismiss("chooser")} onCreate={createProject}/>}
       {projectModal?.kind === "library" && <ProjectLibrary openingId={openingProjectId} openError={openError} onClose={() => dismiss("library")} onChoose={() => showChooser(projectModal.trigger)}
-        onRemove={removeSavedProject} onOpen={(target) => void openSavedProject(target.id)}
-        onOpenAnalysis={(target, analysisId) => void openSavedProject(target.id, true, { analysisId }, "results")}
-        onOpenGsea={(target, analysisId, gseaId) => void openSavedProject(target.id, true, { analysisId, gseaId }, "gseaResults")}
+        currentId={project.id} expansion={libraryExpansion} onClearError={() => setOpenError("")}
+        onExpand={(key, expanded) => setLibraryExpansion(current => new Map(current).set(key, expanded))}
+        onRemove={removeSavedProject} onOpen={(target, selected) => void openSavedProject(target.id, true, selected,
+          selected?.gseaId ? "gseaResults" : selected?.analysisId ? "results" : undefined)}
         projects={projects}/>}
   </SidebarProvider>;
 }

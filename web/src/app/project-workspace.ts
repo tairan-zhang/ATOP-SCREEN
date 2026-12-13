@@ -225,7 +225,10 @@ export function createProjectModalActions(
       await refreshCatalog();
       if (isLatest()) update(() => ({ kind: "library", trigger }));
     } catch (error) {
-      if (isLatest()) reportError(error instanceof Error ? error.message : String(error));
+      if (isLatest()) {
+        update(() => ({ kind: "library", trigger }));
+        reportError(error instanceof Error ? error.message : String(error));
+      }
     }
   }
 
