@@ -13,19 +13,19 @@
     "ncs_threshold": 0,
     "N_perm": 100000,
     "pseudo_count_lfc": 1,
-    "min_sgrna_threshold": 3,
+    "min_sgrna_threshold": 0,
     "user_engine_choice": "cpp",
     "skip_normalization": false,
     "diff_score_col1": null,
     "diff_score_col2": null
   },
   "gsea": {
-    "clp_n_permutations": 1000,
+    "clp_n_permutations": 100000,
     "clp_pvalue_cutoff": 1,
     "clp_min_gene_set_size": 15,
     "max_gene_set_size": 500,
     "clp_seed_logical": true,
-    "clp_by": "multilevel",
+    "clp_by": "permute",
     "permutation_seed": 123
   },
   "visualization": {

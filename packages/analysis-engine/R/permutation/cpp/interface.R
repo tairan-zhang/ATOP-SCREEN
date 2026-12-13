@@ -1,8 +1,8 @@
 cpp_exports <- list(
-    calculate_observed_scores_cpp = function(diff_scores, gene_labels, unique_genes, min_sgrna_threshold = 3L) {},
+    calculate_observed_scores_cpp = function(diff_scores, gene_labels, unique_genes, min_sgrna_threshold = 0L) {},
     perform_cpp_permutation_test = function(
-        diff_scores, gene_labels, unique_genes, n_permutations = 1000L,
-        min_sgrna_threshold = 3L, seed = 42L, show_progress = TRUE,
+        diff_scores, gene_labels, unique_genes, n_permutations = 100000L,
+        min_sgrna_threshold = 0L, seed = 42L, show_progress = TRUE,
         n_threads = 0L, permutation_offset = 0L
     ) {},
     calculate_ncs_cpp = function(lfc, delta0, delta1, delta2) {}
@@ -167,7 +167,7 @@ prepare_cpp_permutation_data <- function(
     sgrna_data,
     gene_col = "Gene",
     score_col = "diff_score",
-    min_sgrna_threshold = 3L
+    min_sgrna_threshold = 0L
 ) {
     if (!gene_col %in% colnames(sgrna_data)) {
         stop("Gene column not found: ", gene_col)
@@ -175,8 +175,10 @@ prepare_cpp_permutation_data <- function(
     if (!score_col %in% colnames(sgrna_data)) {
         stop("Score column not found: ", score_col)
     }
-    if (length(min_sgrna_threshold) != 1L || is.na(min_sgrna_threshold) || min_sgrna_threshold < 1L) {
-        stop("min_sgrna_threshold must be at least 1")
+    if (length(min_sgrna_threshold) != 1L || !is.numeric(min_sgrna_threshold) ||
+        !is.finite(min_sgrna_threshold) || min_sgrna_threshold < 0 ||
+        min_sgrna_threshold != floor(min_sgrna_threshold) || min_sgrna_threshold > .Machine$integer.max) {
+        stop("min_sgrna_threshold must be a nonnegative integer")
     }
 
     valid_rows <- !is.na(sgrna_data[[gene_col]]) &
@@ -188,7 +190,7 @@ prepare_cpp_permutation_data <- function(
 
     clean_data <- sgrna_data[valid_rows, , drop = FALSE]
     gene_counts <- table(clean_data[[gene_col]])
-    valid_genes <- names(gene_counts)[gene_counts >= min_sgrna_threshold]
+    valid_genes <- names(gene_counts)[gene_counts >= max(1L, min_sgrna_threshold)]
     if (length(valid_genes) == 0L) {
         stop("No genes have at least ", min_sgrna_threshold, " valid sgRNAs")
     }
@@ -244,8 +246,8 @@ perform_cpp_permutation <- function(
     gene_summary_data = NULL,
     gene_col = "Gene",
     score_col = "diff_score",
-    n_permutations = 1000L,
-    min_sgrna_threshold = 3L,
+    n_permutations = 100000L,
+    min_sgrna_threshold = 0L,
     n_threads = NULL,
     progress_callback = NULL,
     seed = NULL

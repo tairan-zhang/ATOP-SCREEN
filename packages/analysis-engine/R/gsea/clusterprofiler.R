@@ -97,12 +97,12 @@ prepare_ranked_gene_list_gsea <- function(df, score_column, gene_id_col) {
 perform_gsea_analysis_clusterprofiler <- function(gene_summary_df,
                                                   gmt_file_path,
                                                   gene_id_column,
-                                                  clp_n_permutations = 1000,
+                                                  clp_n_permutations = 100000,
                                                   clp_pvalue_cutoff = 1,
                                                   clp_min_gene_set_size = 15,
                                                   max_gene_set_size = 500,
                                                   clp_seed_logical = TRUE,
-                                                  clp_by = "fgsea",
+                                                  clp_by = "permute",
                                                   progress_callback = NULL, permutation_seed = 123L) {
     params <- gsea_run_parameters(
         clp_n_permutations, clp_pvalue_cutoff, clp_min_gene_set_size, max_gene_set_size,

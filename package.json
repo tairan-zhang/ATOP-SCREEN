@@ -1,6 +1,6 @@
 {
   "name": "atop-screen-desktop",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "ATOP SCREEN desktop workspace for CRISPR screen analysis",
   "author": "ATOP SCREEN",
   "private": true,

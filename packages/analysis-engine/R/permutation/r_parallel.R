@@ -2,7 +2,7 @@ perform_permutation <- function(
     sgrna_info_dt,
     gene_summary_dt,
     gene_col,
-    N_perm = 1000,
+    N_perm = 100000,
     n_cores = NULL,
     progress_callback = NULL,
     seed = 42L) {

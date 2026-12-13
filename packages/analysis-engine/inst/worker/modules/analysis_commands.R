@@ -104,7 +104,7 @@ preview_ncs <- function(request) {
     by_gene <- table(remaining[[baseline$params$gene_col]])
     list(unfilteredGuides = nrow(baseline$processed_sg_data), retainedGuides = nrow(remaining),
          unfilteredGenes = nrow(baseline$gene_summary_data),
-         scoreableGenes = sum(by_gene >= baseline$params$min_sgrna_threshold))
+         scoreableGenes = sum(by_gene >= max(1L, baseline$params$min_sgrna_threshold)))
 }
 
 process_data <- function(request) {

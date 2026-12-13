@@ -60,7 +60,7 @@ generate_volcano_plot <- function(data,
     plot_obj <- ggplot2::ggplot(plot_data, ggplot2::aes(x = .data$Score, y = -log10(.data$display_value), colour = .data$group)) +
         ggplot2::geom_point(size = 0.8, stroke = 0) +
         ggplot2::geom_hline(yintercept = -log10(p_value_cutoff), linetype = 2, linewidth = 0.2, colour = "#999999") +
-        ggplot2::scale_colour_manual(values = background, name = "Group") +
+        ggplot2::scale_colour_manual(values = background, name = NULL, labels = c(Down = "Depletion", NS = "Below cutoff", Up = "Enrichment")) +
         ggplot2::scale_y_continuous(limits = c(0, max(y_limit, -log10(p_value_cutoff) * 1.2, 1)), expand = c(0, 0)) +
         ggplot2::labs(x = "Gene score", y = axis_label, title = plot_title) +
         ggplot2::theme_classic(base_size = base_font_size, base_family = font_family) +
@@ -82,11 +82,11 @@ generate_volcano_plot <- function(data,
     if (isTRUE(show_count_labels)) {
         plot_obj <- plot_obj + ggplot2::annotate(
             "text", x = max(plot_data$Score) * 0.8, y = y_limit * 0.9,
-            label = paste0("Up = ", sum(plot_data$group == "Up")), colour = col_up,
+            label = paste0("Enrichment = ", sum(plot_data$group == "Up")), colour = col_up,
             family = font_family, size = atop_font_size_mm(base_font_size)
         ) + ggplot2::annotate(
             "text", x = min(plot_data$Score) * 0.8, y = y_limit * 0.9,
-            label = paste0("Down = ", sum(plot_data$group == "Down")), colour = col_down,
+            label = paste0("Depletion = ", sum(plot_data$group == "Down")), colour = col_down,
             family = font_family, size = atop_font_size_mm(base_font_size)
         )
     }
